@@ -1,9 +1,7 @@
 export { NotesListPanel } from './NotesListPanel'
-export {
-  PageLayoutPanel,
-  PageLayoutZoomControls,
-  usePageLayoutGrid,
-} from './PageLayoutPanel'
+export { PageLayoutPanel, PageLayoutZoomControls } from './PageLayoutPanel'
+export { usePageLayoutGrid } from './pageLayoutGrid'
+export type { PageLayoutGridState } from './pageLayoutGrid'
 export { RightSidebarPanel } from './RightSidebarPanel'
 export { SidebarEdgeRail } from './SidebarEdgeRail'
 export { TocEdgeButton } from './TocEdgeButton'

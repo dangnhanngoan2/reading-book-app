@@ -12,11 +12,8 @@ import type {
   PreviewRequestPriority,
 } from '../../logic/pagePreview/usePagePreviewStore'
 import { NotesListPanel } from './NotesListPanel'
-import {
-  PageLayoutPanel,
-  PageLayoutZoomControls,
-  usePageLayoutGrid,
-} from './PageLayoutPanel'
+import { PageLayoutPanel, PageLayoutZoomControls } from './PageLayoutPanel'
+import { usePageLayoutGrid } from './pageLayoutGrid'
 import {
   READER_FOOTER_HEIGHT_PX,
   SIDEBAR_RAIL_WIDTH_PX,

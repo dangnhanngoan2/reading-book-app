@@ -4,7 +4,14 @@ import {
   DRAW_STROKE_WIDTHS,
   type DrawToolSettings,
   type DrawingTool,
+  type FreehandShapeKind,
 } from '@reading-book/shared/models'
+
+/** Shape tool kinds offered in the popover, in display order (T5.11c). */
+const SHAPE_KIND_OPTIONS: { kind: FreehandShapeKind; label: string }[] = [
+  { kind: 'rect', label: 'Rectangle' },
+  { kind: 'ellipse', label: 'Ellipse' },
+]
 
 type DrawingToolOptionsPopoverProps = {
   tool: DrawingTool
@@ -71,6 +78,40 @@ export function DrawingToolOptionsPopover({
       aria-label={title}
       onClick={(e) => e.stopPropagation()}
     >
+      {tool === 'shape' ? (
+        <>
+          <p className="mb-2 text-[11px] font-semibold tracking-wide text-lib-muted uppercase">
+            Shape
+          </p>
+          <div className="mb-3 flex items-center gap-1">
+            {SHAPE_KIND_OPTIONS.map(({ kind, label }) => {
+              const active = settings.shapeKind === kind
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={active}
+                  className={`flex h-7 flex-1 cursor-pointer items-center justify-center rounded-md border transition-colors ${
+                    active
+                      ? 'border-lib-accent bg-lib-accent-soft text-lib-accent'
+                      : 'border-transparent text-lib-muted hover:border-lib-border-soft hover:bg-lib-chip'
+                  }`}
+                  onClick={() => onChange({ shapeKind: kind })}
+                >
+                  <span
+                    className={`size-4 border-2 border-current ${
+                      kind === 'ellipse' ? 'rounded-full' : 'rounded-[2px]'
+                    }`}
+                    aria-hidden
+                  />
+                </button>
+              )
+            })}
+          </div>
+        </>
+      ) : null}
       <p className="mb-2 text-[11px] font-semibold tracking-wide text-lib-muted uppercase">
         Stroke
       </p>

@@ -209,6 +209,9 @@ export function ReaderScreen() {
         chapterIndex: bookmarkChapterIndex,
         epubLocation: epubApiRef.current?.getCurrentLocation(),
       }),
+    // `epubApiRef.current` is not reactive — the nav deps below look unused to
+    // the linter but are what force a recompute on page turn. Keep them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       book.isEpubSurface,
       bookmarkChapterIndex,
@@ -590,7 +593,11 @@ export function ReaderScreen() {
                         : 'hand'
               }
               drawingTool={
-                annotations.activeTool === 'pencil' ? 'pencil' : null
+                annotations.activeTool === 'pencil'
+                  ? 'pencil'
+                  : annotations.activeTool === 'shape'
+                    ? 'shape'
+                    : null
               }
               drawSettings={annotations.drawSettings}
               freehandStrokes={annotations.freehandStrokes}

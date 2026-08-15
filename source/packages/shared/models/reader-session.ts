@@ -18,10 +18,15 @@ export type AnnotateTool =
 /** Freehand / shape drawing tools on the reading surface. */
 export type DrawingTool = 'pencil' | 'shape' | 'eraser'
 
+/** Closed shape kinds drawn by the Shape tool (T5.11c). */
+export type FreehandShapeKind = 'rect' | 'ellipse'
+
 /** Stroke + color prefs for Pencil / Shape (toolbar double-click popover). */
 export type DrawToolSettings = {
   strokeWidth: number
   colorHex: string
+  /** Shape tool only — ignored while Pencil is active (T5.11c). */
+  shapeKind: FreehandShapeKind
 }
 
 export const DRAW_STROKE_WIDTHS = [1, 2, 4, 6, 8] as const
@@ -38,6 +43,7 @@ export const DRAW_COLOR_SWATCHES = [
 export const DEFAULT_DRAW_SETTINGS: DrawToolSettings = {
   strokeWidth: 2,
   colorHex: '#ef4444',
+  shapeKind: 'rect',
 }
 
 /** Cursor / pointer modes for the reading surface (always one active). */
@@ -251,14 +257,31 @@ export type FreehandPathLocation = {
   points: FreehandPoint[]
 }
 
-/** In-session / view-model freehand stroke (Pencil tool). */
+/**
+ * Opaque `location_data` geometry for closed shapes (T5.11c).
+ * `points` is exactly `[topLeft, bottomRight]`, normalized at serialize time.
+ */
+export type FreehandShapeLocation = {
+  v: 1
+  kind: FreehandShapeKind
+  points: FreehandPoint[]
+}
+
+/** Every geometry stored under `annotations.type = 'freehand'` (T5.11c). */
+export type FreehandGeometryLocation =
+  | FreehandPathLocation
+  | FreehandShapeLocation
+
+/** In-session / view-model freehand stroke (Pencil tool) or shape (T5.11c). */
 export type ReaderShapeAnnotation = {
   id: string
   type: 'freehand'
   chapterIndex: number
-  /** Serialized FreehandPathLocation (`annotations.location_data`). */
+  /** Serialized FreehandGeometryLocation (`annotations.location_data`). */
   locationData: string
   points: FreehandPoint[]
+  /** Absent = pencil path; set = closed shape drawn by the Shape tool. */
+  shapeKind?: FreehandShapeKind
   colorHex: string
   strokeWidth: number
   status: ReaderAnnotationStatus
@@ -271,6 +294,8 @@ export type ReaderShapeAnnotation = {
 export type FreehandDraftStroke = {
   chapterIndex: number
   points: FreehandPoint[]
+  /** Absent = pencil path; set = closed shape being dragged out (T5.11c). */
+  shapeKind?: FreehandShapeKind
   colorHex: string
   strokeWidth: number
 }

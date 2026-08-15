@@ -264,12 +264,18 @@ export function useReaderBookOpen({
         setOpenErrorMessage('Could not open this book file.')
       })
 
+    // Map identity is stable (created once by `useRef`), so binding it here is
+    // the same object the cleanup would read later.
+    const timers = typewriterContentTimersRef.current
+
     return () => {
       cancelled = true
       // Flush pending typewriter content edits for this book before leaving.
-      const timers = typewriterContentTimersRef.current
       for (const [id, timer] of timers) {
         window.clearTimeout(timer)
+        // Must read the LATEST notes — this ref is reassigned every render, so
+        // the lint suggestion (copy it into the effect) would flush stale text.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
         const note = typewriterNotesRef.current.find((n) => n.id === id)
         if (note) {
           void overlayApi
@@ -322,6 +328,7 @@ export function useReaderBookOpen({
     globalPrefsRef,
     openAttempt,
     setBookmarks,
+    setFreehandStrokes,
     setHighlights,
     setTypewriterNotes,
     typewriterContentTimersRef,

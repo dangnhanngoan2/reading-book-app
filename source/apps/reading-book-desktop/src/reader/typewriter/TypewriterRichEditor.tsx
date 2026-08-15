@@ -196,7 +196,6 @@ export function TypewriterRichEditor({
       ro?.disconnect()
     }
     // Re-bind when the editor mounts into a (possibly new) iframe document.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rootRef identity is stable
   }, [autoFocus])
 
   useEffect(() => {
@@ -212,7 +211,7 @@ export function TypewriterRichEditor({
     if (typeof editorRef === 'function') {
       editorRef(el)
     } else if (editorRef && 'current' in editorRef) {
-      ;(editorRef as { current: HTMLDivElement | null }).current = el
+      (editorRef as { current: HTMLDivElement | null }).current = el
     }
   }
 
@@ -400,7 +399,7 @@ export function TypewriterRichEditor({
         onCancel()
         return
       }
-      ;(e.currentTarget as HTMLDivElement).blur()
+      (e.currentTarget as HTMLDivElement).blur()
       return
     }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {

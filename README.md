@@ -66,24 +66,34 @@ Các quyết định sản phẩm trong repository này đang bám theo 4 tài l
 
 ## Chạy ứng dụng
 
+### Cài đặt — chỉ chạy một lần, ở workspace root
+
+`source/` là npm workspace root gồm 5 workspace (2 app + 3 package dùng chung). Cài đặt **phải** chạy ở đây:
+
+```bash
+cd source
+npm install
+```
+
+> ⚠️ **Không** chạy `npm install` bên trong thư mục app. Làm vậy sẽ tạo `node_modules` riêng cho app, các package trong `source/packages/` không được liên kết, và mọi import `@reading-book/*` sẽ lỗi khi typecheck.
+
 ### Desktop
 
 ```bash
 cd source/apps/reading-book-desktop
-npm install
 npm run dev
 ```
 
 Các lệnh khác:
 
 - `npm run build`: build production cho desktop app.
-- `npm run lint`: kiểm tra lint.
+- `npm run lint`: kiểm tra lint (`--max-warnings 0`).
+- `npm run rebuild:native`: biên dịch lại `better-sqlite3` theo ABI của Electron — chạy khi gặp lỗi `NODE_MODULE_VERSION mismatch`.
 
 ### Mobile
 
 ```bash
 cd source/apps/reading-book-mobile
-npm install
 npm run start
 ```
 
@@ -92,6 +102,16 @@ Các lệnh khác:
 - `npm run android`: chạy trên Android.
 - `npm run ios`: chạy trên iOS.
 - `npm run web`: chạy bản web.
+
+### Kiểm thử
+
+Unit test chạy ở workspace root, phạm vi `source/packages/*`:
+
+```bash
+cd source
+npm test          # chạy một lượt
+npm run test:watch
+```
 
 ## Ghi chú kỹ thuật
 

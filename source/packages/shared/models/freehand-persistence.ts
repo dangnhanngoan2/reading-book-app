@@ -8,9 +8,15 @@
 
 import type {
 
+  FreehandGeometryLocation,
+
   FreehandPathLocation,
 
   FreehandPoint,
+
+  FreehandShapeKind,
+
+  FreehandShapeLocation,
 
   ReaderAnnotationStatus,
 
@@ -150,9 +156,27 @@ export type FreehandAnnotationInput = {
 
 
 
-/** Parse opaque `location_data` for freehand path annotations. */
+/** True for closed shape kinds stored under `type=freehand` (T5.11c). */
 
-export function parseFreehandLocation(raw: string): FreehandPathLocation | null {
+export function isFreehandShapeKind(value: unknown): value is FreehandShapeKind {
+
+  return value === 'rect' || value === 'ellipse'
+
+}
+
+/** Exactly two points bound a shape: `[topLeft, bottomRight]` (T5.11c). */
+
+const SHAPE_POINT_COUNT = 2
+
+
+
+/** Parse opaque `location_data` for freehand path + shape annotations (T5.11c). */
+
+export function parseFreehandLocation(
+
+  raw: string,
+
+): FreehandGeometryLocation | null {
 
   try {
 
@@ -166,9 +190,15 @@ export function parseFreehandLocation(raw: string): FreehandPathLocation | null 
 
     const obj = parsed as Record<string, unknown>
 
-    if (obj.v !== 1 || obj.kind !== 'path') return null
+    if (obj.v !== 1) return null
+
+    const kind = obj.kind
+
+    if (kind !== 'path' && !isFreehandShapeKind(kind)) return null
 
     if (!Array.isArray(obj.points) || obj.points.length === 0) return null
+
+    if (kind !== 'path' && obj.points.length !== SHAPE_POINT_COUNT) return null
 
     const points: FreehandPoint[] = []
 
@@ -182,7 +212,9 @@ export function parseFreehandLocation(raw: string): FreehandPathLocation | null 
 
     }
 
-    return { v: 1, kind: 'path', points }
+    if (kind === 'path') return { v: 1, kind: 'path', points }
+
+    return { v: 1, kind, points }
 
   } catch {
 
@@ -229,6 +261,54 @@ export function serializeFreehandPoints(points: FreehandPoint[]): string {
     points,
 
   })
+
+}
+
+
+
+/**
+
+ * Shape drag → `location_data`, normalized to `[topLeft, bottomRight]` (T5.11c).
+
+ * Sorting happens here so painters never handle a reversed drag.
+
+ */
+
+export function serializeFreehandShape(
+
+  kind: FreehandShapeKind,
+
+  start: FreehandPoint,
+
+  end: FreehandPoint,
+
+): string {
+
+  const x0 = clamp01(start.x)
+
+  const y0 = clamp01(start.y)
+
+  const x1 = clamp01(end.x)
+
+  const y1 = clamp01(end.y)
+
+  const location: FreehandShapeLocation = {
+
+    v: 1,
+
+    kind,
+
+    points: [
+
+      { x: Math.min(x0, x1), y: Math.min(y0, y1) },
+
+      { x: Math.max(x0, x1), y: Math.max(y0, y1) },
+
+    ],
+
+  }
+
+  return JSON.stringify(location)
 
 }
 
@@ -308,6 +388,44 @@ export function readerFreehandPageNumber(stroke: ReaderShapeAnnotation): number 
 
 
 
+/** Sidebar-facing label so Story 1.3 can tell shapes from pencil (T5.11c). */
+
+export function freehandContentLabel(
+
+  shapeKind: FreehandShapeKind | undefined,
+
+): string {
+
+  if (shapeKind === 'rect') return 'Rectangle'
+
+  if (shapeKind === 'ellipse') return 'Ellipse'
+
+  return 'Freehand'
+
+}
+
+
+
+/** Fallback geometry when a session stroke carries no `locationData` (T5.11c). */
+
+function serializeStrokeGeometry(stroke: ReaderShapeAnnotation): string {
+
+  const start = stroke.points[0]
+
+  const end = stroke.points[stroke.points.length - 1]
+
+  if (stroke.shapeKind && start && end) {
+
+    return serializeFreehandShape(stroke.shapeKind, start, end)
+
+  }
+
+  return serializeFreehandPoints(stroke.points)
+
+}
+
+
+
 /** Session stroke → SQLite `annotations` row (`type=freehand`). */
 
 export function readerFreehandToAnnotationInput(
@@ -320,7 +438,7 @@ export function readerFreehandToAnnotationInput(
 
   const locationData =
 
-    stroke.locationData?.trim() || serializeFreehandPoints(stroke.points)
+    stroke.locationData?.trim() || serializeStrokeGeometry(stroke)
 
   return {
 
@@ -334,7 +452,7 @@ export function readerFreehandToAnnotationInput(
 
     locationData,
 
-    content: 'Freehand',
+    content: freehandContentLabel(stroke.shapeKind),
 
     style: {
 
@@ -358,7 +476,7 @@ export function readerFreehandToAnnotationInput(
 
 
 
-/** SQLite row → in-memory pencil stroke for repaint. */
+/** SQLite row → in-memory pencil stroke / shape for repaint (T5.11c). */
 
 export function annotationDtoToReaderFreehand(
 
@@ -411,6 +529,8 @@ export function annotationDtoToReaderFreehand(
     locationData: dto.locationData,
 
     points: loc.points,
+
+    ...(loc.kind === 'path' ? {} : { shapeKind: loc.kind }),
 
     colorHex,
 

@@ -130,6 +130,10 @@ export function useReaderNavigation({
       }
       clearTransientNavUi()
     },
+    // Deps list what `clearTransientNavUi` actually closes over. The function
+    // itself is re-created every render — adding it would churn this callback's
+    // identity on every render of the Reader.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [clearHighlightHandles, isEpubSurface, setSelectionMenu],
   )
 
@@ -257,6 +261,9 @@ export function useReaderNavigation({
       })
       boundDocs.clear()
     }
+    // Same reasoning as `goToPageFromLayout` above: re-registering the global +
+    // per-iframe keydown listeners every render would drop shortcut bindings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     annotationShortcutsRef,
     bookBytes,

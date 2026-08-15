@@ -22,6 +22,8 @@ import type {
 
   FreehandPoint,
 
+  FreehandShapeKind,
+
   ReaderShapeAnnotation,
 
 } from '@reading-book/shared/models'
@@ -45,6 +47,10 @@ export type InkPaintableStroke = {
   id?: string
 
   points: FreehandPoint[]
+
+  /** Absent = pencil polyline; set = closed rect / ellipse outline (T5.11c). */
+
+  shapeKind?: FreehandShapeKind
 
   colorHex: string
 
@@ -384,6 +390,56 @@ function freehandUnitPathD(points: FreehandPoint[]): string {
 
 /**
 
+ * Closed shape `d` in unit viewBox space from `[start, end]` bbox (T5.11c).
+
+ * Stays a `<path>` so `.rb-ink-svg path` CSS + `INK_STROKE_ATTR` keep working.
+
+ */
+
+function shapeUnitPathD(
+
+  kind: FreehandShapeKind,
+
+  points: FreehandPoint[],
+
+): string {
+
+  const a = points[0]
+
+  const b = points[points.length - 1]
+
+  if (!a || !b) return ''
+
+  const x0 = Math.min(a.x, b.x)
+
+  const y0 = Math.min(a.y, b.y)
+
+  const x1 = Math.max(a.x, b.x)
+
+  const y1 = Math.max(a.y, b.y)
+
+  if (kind === 'rect') {
+
+    return `M ${x0} ${y0} L ${x1} ${y0} L ${x1} ${y1} L ${x0} ${y1} Z`
+
+  }
+
+  const rx = (x1 - x0) / 2
+
+  const ry = (y1 - y0) / 2
+
+  const cx = x0 + rx
+
+  const cy = y0 + ry
+
+  return `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx - rx} ${cy} Z`
+
+}
+
+
+
+/**
+
  * Map iframe-local client coords → normalized 0..1 ink points.
 
  * Prefers SVG screen CTM so the stroke tracks the pointer on the paint surface.
@@ -464,7 +520,11 @@ function paintStrokePath(
 
 ): void {
 
-  const d = freehandUnitPathD(stroke.points)
+  const d = stroke.shapeKind
+
+    ? shapeUnitPathD(stroke.shapeKind, stroke.points)
+
+    : freehandUnitPathD(stroke.points)
 
   if (!d) return
 
@@ -566,6 +626,8 @@ export function readerShapeToInkStroke(
 
     points: shape.points,
 
+    ...(shape.shapeKind ? { shapeKind: shape.shapeKind } : {}),
+
     colorHex: shape.colorHex,
 
     strokeWidth: shape.strokeWidth,
@@ -585,6 +647,8 @@ export function draftToInkStroke(
   return {
 
     points: draft.points,
+
+    ...(draft.shapeKind ? { shapeKind: draft.shapeKind } : {}),
 
     colorHex: draft.colorHex,
 

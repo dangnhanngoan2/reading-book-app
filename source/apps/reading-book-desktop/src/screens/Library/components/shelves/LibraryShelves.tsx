@@ -1,12 +1,6 @@
 import type { ReactNode } from 'react'
 import { ShelfSection, type ShelfId } from './ShelfSection'
-
-/** Fixed SCR-01 order: Reading → Completed → Not started. */
-export const LIBRARY_SHELVES: ReadonlyArray<{ id: ShelfId; title: string }> = [
-  { id: 'reading', title: 'Reading' },
-  { id: 'completed', title: 'Completed' },
-  { id: 'not-started', title: 'Not started' },
-]
+import { LIBRARY_SHELVES } from './shelfList'
 
 export type ShelfCounts = Partial<Record<ShelfId, number>>
 export type ShelfRailContent = Partial<Record<ShelfId, ReactNode>>

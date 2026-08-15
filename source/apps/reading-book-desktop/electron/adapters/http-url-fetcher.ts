@@ -53,6 +53,8 @@ function isHtmlContentType(contentType: string | null): boolean {
 }
 
 function safeFileName(name: string): string {
+  // Control chars are exactly what this strips out of an untrusted filename.
+  // eslint-disable-next-line no-control-regex
   const base = path.basename(name).replace(/[<>:"|?*\u0000-\u001f]/g, '_').trim()
   return base || 'downloaded-document'
 }
@@ -123,7 +125,8 @@ export class HttpUrlFetcher implements UrlDocumentFetcher {
       let redirects = 0
       let response: Response | undefined
 
-      while (true) {
+      // `for (;;)` not `while (true)` — same loop, no constant-condition lint.
+      for (;;) {
         try {
           response = await fetch(current.href, {
             method: 'GET',

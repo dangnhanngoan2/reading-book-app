@@ -1002,7 +1002,7 @@ export async function openEpubjs(
     rendition = null
     try {
       // Avoid book.destroy → rendition.destroy recursion after we already cleaned it.
-      ;(book as unknown as { rendition?: Rendition | null }).rendition = null
+      (book as unknown as { rendition?: Rendition | null }).rendition = null
       book.destroy()
     } catch {
       /* ignore */
