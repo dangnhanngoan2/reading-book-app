@@ -104,6 +104,34 @@ Chi tiết task: [12_Reader_Tools_Search_Speech_Translate_Typewriter.md](./12_Re
 | **TOOL-TR1** | Translate đoạn/trang | Nút Tools + toast | Sau MVP / G7 provider |
 | **TOOL-TW1** | Typewriter overlay persist | Tool kích hoạt được trên fake; chưa SQLite/EPUB neo | Sau G5/G6 |
 
+### Nợ tài liệu — nhóm tool vẽ (phát sinh từ story 1.1 / T5.11c, 2026-08-15)
+
+| ID | Ý | Trạng thái | Trả ở |
+| :--- | :--- | :--- | :--- |
+| **DOC-DRAW1** | `docs/mockups/reading.html` chưa có nhóm tool Pencil / Shape / Eraser và popover tuỳ chọn (màu · độ dày · rect/ellipse) — UI đã đi trước mockup từ T5.11a | Code có, mockup chưa | Cập nhật mockup sau Epic 1 |
+| **DOC-DRAW2** | `06_Giai_doan_5` còn để T5.11b / T5.11e không in đậm dù đường ống pencil đã chạy end-to-end trong code | Doc trễ so với code | Rà cùng lúc với T5.11d |
+
+### Nợ phát sinh từ đợt tối ưu hiệu năng + UX (2026-08-16)
+
+Nguồn: `_bmad-output/NHATKY_toi_uu_hieu_nang.md` (đợt tối ưu import / mở file / nhảy tới ghi chú).
+
+| ID | Ý | Trạng thái | Trả ở |
+| :--- | :--- | :--- | :--- |
+| **PERF-ORPHAN1** | Thư mục sandbox mồ côi: đường import mới ghi bản sao **trước** khi kiểm trùng sha256, nên crash giữa chừng để lại `{userData}/books/{uuid}` không có hàng DB. Cần quét dọn lúc boot (thư mục không khớp `books.file_path`). | Chưa làm | G6 |
+| **PERF-PROTO1** | Cân nhắc custom protocol streaming cho nội dung sách (mẫu `cover-protocol.ts`) thay cho một cú IPC lớn. Chỉ làm nếu đo P6 trong Electron cho thấy structured-clone gây rớt frame; hiện đỉnh RAM đã 1.0× nên chưa cấp thiết. | Chờ số đo P6 | G6 |
+| **PERF-URLPROG1** | `http-url-fetcher` chưa báo tiến trình tải theo byte → pha `download` của `import:progress` chỉ có một sự kiện bắt đầu (`bytesTotal = 0`, thanh vô định). | Chưa làm | G6 |
+| ~~**PERF-ELECTRONBENCH1**~~ | ~~Bench `better-sqlite3` thật trong Electron treo ở môi trường headless.~~ **Đã xong 2026-08-16**: nguyên nhân là bench được viết như một Electron *main process* (`app.whenReady()`) nên đòi GUI, trong khi nó chỉ cần **ABI** của Electron. Gỡ `require('electron')`, đổi tên `main.cjs` → `electron-bench.cjs`, thêm launcher `run-electron-bench.mjs` spawn binary Electron với `ELECTRON_RUN_AS_NODE=1` → chạy headless. Số đo trên engine thật khớp bản `node:sqlite`: 500 cuốn **14.11ms → 2.37ms (−83.2%)**. | Xong | — |
+| **PERF-J1J7** | Ngân sách J1–J7 và P6/P7 **chưa đo được bằng số** — cần chạy `npm run dev` và thao tác tay trong Electron. Code đã viết theo ngân sách và có test cho phần logic thuần. | Chờ kiểm tay | G6 |
+| **PERF-EPUBREAD1** | **EPUB vẫn đọc file 2 lượt**: `epub.adapter.ts` gọi `fsp.readFile` để bung zip lấy metadata OPF, sau khi `copyFileAndHash` đã đọc 1 lượt. Digest truyền xuống chỉ bỏ được lần *băm*, không bỏ được lần *đọc để giải nén*. Muốn đạt P1 = 1 lượt thật cho EPUB phải tee stream vào bộ đọc zip ngay trong lúc copy — thay đổi lớn, không thuộc phạm vi đợt này. | Chưa làm | G6 |
+| **PERF-DUPCOST1** | **Import trùng nay đắt hơn baseline**: thứ tự mới copy trọn file rồi mới dedup được (đổi lấy P1 = 1 lượt cho đường phổ biến). File trùng 800MB = ghi 800MB rồi xoá. Tệ hơn: nếu đĩa đầy thì `ENOSPC` trả `copy_failed` thay vì `duplicate`, người dùng **mất luôn đường "Open the existing copy?"**. Cân nhắc lọc sơ bộ theo `fileSizeBytes` trước khi copy. | Chưa làm | G6 |
+| **PERF-ABORT1** | `AbortSignal` là **đường ống chết**: khai báo ở `copy-and-hash.ts` + `sandbox.ts` nhưng không caller nào truyền → không có cách nào huỷ import đang chạy. `ImportProgressDialog` vẫn ghi "No Cancel". Thoát app giữa import file lớn = pipeline vẫn ghi trong khi DB đã đóng. | Chưa làm | G6 |
+| **PERF-UNMOUNT1** | Không có cleanup lúc Reader unmount: `activeAnimation` là singleton mức module, rời màn hình giữa hoạt ảnh thì rAF còn ghi `scrollTop` lên element đã tháo và promise `focusAnnotation` không resolve. Cần `useEffect` cleanup gọi `cancelActiveAnnotationScroll()`. | Chưa làm | G6 |
+| **PERF-EMPTYFILE1** | Mọi file **0 byte** có cùng sha256 (`e3b0c442…`) nên bị coi là trùng nhau: import `a.epub` rỗng rồi `b.txt` rỗng → cái sau bị chặn bằng dialog trỏ tới một cuốn hoàn toàn khác. | Chưa làm | G6 |
+| **PERF-A5REST** | A5 mới làm 1/4: đã sửa `listAll()` N+1. **Chưa đo/chưa đụng**: `cover-protocol` decode đồng bộ, `backfill-library-metadata` chạy lúc boot, splash boot tuần tự. | Chưa làm | G6 |
+| **PERF-SPLITFILES1** | **Tách file > 1000 dòng** (`EpubRenderer.tsx` 2762 · `useReaderAnnotations.ts` 1562 · `openEpubjs.ts` 1544 · `NotesListPanel.tsx` 1171 · `ReadingCanvas.tsx` 1100 · `dom-css-overlay.ts` 1035). Chưa làm vì cần **test bọc hành vi trước khi tách**, mà test cho component React/DOM đòi cài `jsdom` + `@testing-library` (hiện chưa có trong repo). Quyết định cài hai phụ thuộc này là việc của người chủ dự án. | Chưa làm | G6 |
+| **PERF-ZOOMCENTER1** | **Zoom `scale()` phá phép canh tâm khi nhảy tới ghi chú** (`ReaderZoomViewport.tsx`): `getBoundingClientRect()` trả toạ độ **đã nhân** hệ số zoom, còn `scrollTop`/`scrollHeight` là px **chưa nhân** → đích cuộn sai đúng hệ số `z` khi zoom ≠ 100%. **Lỗi có sẵn từ trước đợt tối ưu**, được phát hiện khi review đợt này. | Chưa làm | G6 |
+| **PERF-TESTPOLICY** | `vitest.config.ts` đã mở rộng `include` sang 3 thư mục **thuần Node** của desktop app (`electron/files`, `electron/adapters`, `src/reader`). Đây là đổi chính sách test so với ghi chú cũ trong `_bmad-output/project-context.md` — cần đồng bộ lại ghi chú đó. | Doc trễ so với code | Bất kỳ |
+
 ### Ngoài phạm vi / chưa cam kết MVP
 
 | ID | Ý | Lý do |

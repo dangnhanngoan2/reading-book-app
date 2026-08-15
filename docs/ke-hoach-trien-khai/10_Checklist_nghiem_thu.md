@@ -34,6 +34,42 @@ Dùng file này để đánh dấu tiến độ. Chỉ sang giai đoạn sau khi
 - [x] Format không hỗ trợ bị từ chối rõ
 - [x] Nợ G2 ghi rõ → xem §5 [`03_Giai_doan_2_Import.md`](./03_Giai_doan_2_Import.md) + bảng dưới
 
+### Đợt tối ưu hiệu năng import / mở file (2026-08-16)
+
+Chi tiết + số đo: [`03_Giai_doan_2_Import.md` §4b](./03_Giai_doan_2_Import.md) ·
+`_bmad-output/NHATKY_toi_uu_hieu_nang.md`. Bench: `npm run spike:perf:import`,
+`spike:perf:open`, `spike:perf:library`.
+
+- [~] **P1** Đường **copy + băm + dựng metadata** đọc toàn bộ file đúng **1 lượt** (trước: 3) —
+      chứng minh bằng test `buildImportResult` với đường dẫn không tồn tại + digest tính sẵn vẫn
+      chạy xong. **Chưa đạt với EPUB**: `epub.adapter.ts` còn `fsp.readFile` để bung zip lấy
+      metadata OPF → EPUB vẫn đọc 2 lượt. Bench dùng fixture PDF (đi qua importer stub) nên số
+      `reads=1` **không đại diện cho EPUB** → nợ `PERF-EPUBREAD1`
+- [x] **P2** Băm không chặn event loop quá ngân sách — đo max 12.9ms (50MB) / 31.3ms (200MB), < 50ms
+- [x] **P3** Có kênh `import:progress` thật; sự kiện đầu phát ngay khi dialog chọn file đóng
+- [x] **P4** Wall clock import giảm ≥ 40% — đo −76.4% (50MB), −84.3% (200MB)
+- [x] **P5** Đỉnh RAM mở sách ≤ 1.2× kích thước file — đo 2.00× → **1.00×**
+- [x] **A5-1** `listAll()` bỏ N+1 (1+3N → 4 truy vấn) — đo 1000 cuốn 38.0ms → 7.2ms (−81%)
+- [ ] **P6 / P7** Renderer không đóng băng · cửa sổ vẫn kéo/resize/đóng được — **chưa đo**,
+      cần chạy `npm run dev` và thao tác tay → nợ `PERF-J1J7`
+
+### Đợt mượt hoá nhảy tới ghi chú (2026-08-16)
+
+Chi tiết: [`06_Giai_doan_5_Highlight_Note_Bookmark.md` §4b](./06_Giai_doan_5_Highlight_Note_Bookmark.md).
+
+- [x] Bỏ hẳn che viewport `visibility: hidden`; bỏ ép ẩn chrome khi nhảy
+- [x] Thay chờ cứng 300ms + polling 40ms bằng `MutationObserver` + rAF + timeout dự phòng
+- [x] Hoạt ảnh cuộn rAF ease-out, huỷ được — áp cho **highlight** và **typewriter note**, ở **cả
+      hai host** (iframe EPUB và document thường). **Bookmark không có mark để canh tâm** nên chỉ
+      điều hướng + `resize()`, không đi qua hoạt ảnh — đây là giới hạn bản chất, không phải nợ
+- [x] Canh tâm trừ đúng phần chrome đè lên vùng đọc (`data-reader-chrome`) — bắt buộc vì đã bỏ ép
+      ẩn chrome, nếu không ghi chú đầu/cuối chương nằm khuất dưới topbar/footer
+- [x] Nhảy thất bại (hết hạn chờ mark) có toast báo, không im lặng
+- [x] Lần nhảy mới huỷ sạch lần cũ **ở cả tầng chờ mark** (mốc generation), không nhảy sai ghi chú
+- [x] Tôn trọng `prefers-reduced-motion: reduce`
+- [x] Logic thuần có test (32 test: canh tâm, easing, huỷ hoạt ảnh)
+- [ ] **J1–J7** đo bằng số trong Electron — **chưa làm**, cần thao tác tay → nợ `PERF-J1J7`
+
 ## G3 — Reader EPUB
 
 - [x] **T3.0** UI SCR-03 theo mockup + nội dung fake; tap sách nào cũng vào đọc ngay
@@ -70,6 +106,7 @@ Dùng file này để đánh dấu tiến độ. Chỉ sang giai đoạn sau khi
 - [ ] Typewriter Note theo trang (`annotations` schema đã có)
 - [x] Sidebar theo `bookId` (không SCR-04 toàn cục)
 - [x] Vẽ lại overlay khi mở sách (`DomCssOverlay` / T5.3 — EPUB)
+- [ ] Pencil / Shape: vẽ trên EPUB → persist `type=freehand` → mở lại còn nguyên (T5.11b / **T5.11c** rect+ellipse / T5.11e) — _code T5.11c xong 2026-08-15, chờ nghiệm thu tay_
 
 ## G6 — Đa format + App Settings + polish MVP
 

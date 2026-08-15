@@ -421,11 +421,19 @@
       overflow: hidden;
     }
 
+    /*
+      Cài đặt thật (2026-08-16) dùng `transition: width 150ms ease-out` thay vì 0.3s.
+      Lý do: main phát `import:progress` mỗi ~80ms (throttle), nên transition 300ms
+      không kịp ổn định giữa hai lần cập nhật và thanh luôn trễ so với tiến trình
+      thật. Phần còn lại (thanh xác định chạy theo % thật, màu accent, glow) giữ
+      đúng mockup này. Khi chưa biết tổng số byte — ví dụ pha tải URL — UI lùi về
+      thanh vô định; xem `PERF-URLPROG1` trong 11_Backlog.
+    */
     .progress-bar-fill {
       height: 100%;
       background: var(--accent);
       width: 0%;
-      transition: width 0.3s ease;
+      transition: width 0.15s ease-out;
       box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
     }
 

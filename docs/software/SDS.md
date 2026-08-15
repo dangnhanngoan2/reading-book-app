@@ -280,7 +280,7 @@ Ports & Adapters — Document / Overlay / Extensibility
 
 | Port (interface)                | Adapter MVP / gần MVP                        | Ghi chú                                                |
 | ------------------------------- | -------------------------------------------- | ------------------------------------------------------ |
-| `DocumentImporter`              | Epub / Pdf / Txt / Md / Docx / Doc Importers | Validate extension (6 format), copy sandbox, metadata  |
+| `DocumentImporter`              | Epub / Pdf / Txt / Md / Docx / Doc Importers | Validate extension (6 format), copy sandbox, metadata. `import(path, digest?)` — `digest` là `PrecomputedFileDigest {sha256, fileSizeBytes}` đã tính lúc copy để adapter **không băm lại file** (xem §2.6.1) |
 | `UrlDocumentFetcher`            | `HttpUrlFetcher` (Main)                      | Download direct file URL → temp → cùng pipeline import |
 | `DocumentNormalizer`            | Doc/Docx extract (optional); pass-through khác | DOC/DOCX có thể ghi `normalized_path`; format khác thường null |
 | `DocumentRenderer`              | ReflowHtmlRenderer, PdfPageRenderer          | Reader shell chọn theo `Book.format`                   |
@@ -292,6 +292,44 @@ Ports & Adapters — Document / Overlay / Extensibility
 
 
 Domain chỉ nói: “mở sách”, “lưu highlight tại `Location`” — không biết PDF canvas hay EPUB CFI.
+
+### 2.6.1. Đường ống import — một lượt đọc duy nhất
+
+> Cập nhật 2026-08-16 (đợt tối ưu hiệu năng). Số đo: `_bmad-output/NHATKY_toi_uu_hieu_nang.md`.
+
+Trước đây một lần import đọc hết file **3 lần**: băm nguồn để dedup → `fs.copyFile` → băm lại file
+đích để dựng metadata. Đường ống hiện tại đi qua dữ liệu **đúng một lượt**:
+
+```text
+copyFileAndHash(source → sandbox)      # 1 lượt đọc: vừa ghi đích vừa cập nhật SHA-256
+  → findBySha256(sha256)               # BR-03 dedup; trùng ⇒ xoá thư mục sandbox vừa tạo
+  → DocumentImporter.import(dest, digest)   # digest truyền xuống, adapter KHÔNG băm lại
+  → persistImportedBook(...)           # lúc này mới ghi vào DB thư viện
+```
+
+Ràng buộc giữ nguyên:
+
+- **BR-01/BR-02** — chỉ đọc file nguồn, không bao giờ ghi vào nó.
+- **BR-03** — khi báo trùng thì **chưa có gì được ghi vào DB**; bản sao sandbox đã bị xoá.
+- Đánh đổi: file trùng tốn thêm một lần ghi đĩa. Chọn tối ưu cho đường phổ biến (không trùng).
+  Rủi ro thư mục mồ côi khi crash giữa chừng → nợ `PERF-ORPHAN1`.
+
+**Kênh tiến trình `import:progress`** (một chiều Main → Renderer, gửi qua `event.sender` của cửa
+sổ đã gọi import — **không broadcast**): payload `{importId, phase, bytesDone, bytesTotal, fileName}`,
+`phase` ∈ `download | copy | dedup | metadata | persist | done`. Throttle ≥80ms hoặc ≥1% tổng byte;
+sự kiện đổi pha và sự kiện cuối luôn được phát. `importId` để renderer bỏ qua event của lần import
+cũ. Preload chỉ expose `onProgress(listener): () => void`, **không** lộ `ipcRenderer`.
+
+**Đọc nội dung sách** (`library:openBookContent`): cấp phát sẵn `ArrayBuffer` theo `stat.size` và
+đọc thẳng vào, thay cho `readFile` + copy sang buffer mới → đỉnh RAM **2.00× → 1.00×** kích thước
+file. `new ArrayBuffer(n)` không dùng Node Buffer pool nên vẫn không thể lộ dữ liệu của allocation
+hàng xóm qua IPC — đúng ý định an toàn của bản copy cũ. Ràng buộc `assertPathAllowed` và
+"không trả path thật ra renderer" không đổi.
+
+**Đã cân nhắc và loại:** đưa việc băm sang `worker_threads`/`utilityProcess`. Số đo cho thấy băm
+theo chunk chỉ chặn event loop tối đa 12.9ms (50MB) / 31.3ms (200MB) — dưới ngưỡng ngân sách,
+nên không đáng đánh đổi thêm một biên tiến trình. Nghi phạm chặn main thật sự là `better-sqlite3`
+(API đồng bộ), xử lý bằng cách giảm **số lượng truy vấn** (xem §3.x `listAll`).
 
 ### 2.7. Ánh xạ sang monorepo
 
@@ -356,6 +394,11 @@ MVP giữ port trống (`NoOp*`) để UI/feature flag không phải đập lạ
 | AI / Sync MVP          | Interface + NoOp; chưa implement                       |
 | Identity               | **Không** tài khoản app (SRS NFR-11 / BR-08)           |
 | Phase 3 catalog sync   | Folder / library path connectors — không OAuth2 login app |
+| **Đường ống import** | **Copy + SHA-256 trong một lượt đọc** (`copyFileAndHash`); dedup BR-03 kiểm **sau** khi copy, trùng thì xoá bản sao sandbox — xem §2.6.1 (chốt 2026-08-16) |
+| **Băm file lớn** | Giữ trên main process theo stream, **không** dùng `worker_threads`/`utilityProcess` — số đo cho thấy chặn event loop ≤ 31.3ms ở file 200MB (chốt 2026-08-16) |
+| **Truyền nội dung sách** | Giữ một cú IPC với `ArrayBuffer` cấp phát sẵn theo `stat.size` (đỉnh RAM 1.0×); custom protocol streaming để backlog `PERF-PROTO1` (chốt 2026-08-16) |
+| **Tiến trình import** | Kênh đẩy `import:progress` qua `event.sender`, throttle 80ms / 1%, có `importId` — không polling, không broadcast (chốt 2026-08-16) |
+| **Nhảy tới ghi chú** | **Không** che viewport, **không** ép ẩn chrome; chờ mark bằng `MutationObserver` + rAF (timeout dự phòng); cuộn bằng rAF ease-out 220–400ms, huỷ được; tôn trọng `prefers-reduced-motion` — xem §4.x (chốt 2026-08-16) |
 
 
 ### 2.10.1. EPUB engine (T3.1 spike)

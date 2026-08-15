@@ -101,10 +101,22 @@ Overlay paint EPUB highlight: `DomCssOverlay` implements `OverlayPainter`.
 | ---------- | --------------------------------------------------------------------------------------- | ---------- |
 | **T5.11a** | Tool **Pencil** / **Shape** / **Eraser** trên toolbar + popover tuỳ chọn (màu, độ dày)  | SDS SCR-03 |
 | T5.11b     | Vẽ **freehand** (pencil) trên reading surface — pointer down/move/up                    | —          |
-| T5.11c     | Vẽ **shape** cơ bản (rect / ellipse) — kéo thả                                          | —          |
+| **T5.11c** | Vẽ **shape** cơ bản (rect / ellipse) — kéo thả                                          | —          |
 | T5.11d     | **Eraser** xóa stroke/shape đã chọn hoặc hit-test                                       | —          |
 | T5.11e     | Persist `type=freehand` + `location_data` geometry JSON; repaint khi đổi trang / resume | —          |
 | T5.11f     | EPUB / PDF: neo geometry theo `page_number` + location (Canvas overlay — PDF **G6**)    | —          |
+
+**Quyết định đã chốt — T5.11c (2026-08-15, story 1.1):**
+
+| Điểm | Chốt |
+| :--- | :--- |
+| Lưu trữ | Dùng lại `annotations.type = 'freehand'`; `location_data` mở rộng `kind` nhận thêm `'rect'` / `'ellipse'` (JSON đục) — **không** migration mới |
+| Geometry | 2 điểm bbox `[topLeft, bottomRight]`, chuẩn hoá 0..1, sắp min/max **lúc serialize** (`serializeFreehandShape`) |
+| Render | Vẫn là element `<path>` trong SVG unit viewBox — giữ CSS `.rb-ink-svg path` + seam `INK_STROKE_ATTR` cho Eraser (T5.11d) |
+| Neo toạ độ | Dùng đúng `iframeClientToNormalizedInkPoint` như pencil — **không** thêm neo CFI riêng cho shape |
+| IPC | Dùng lại `overlay:saveAnnotation` — không kênh mới |
+| Chống rác | Huỷ im lặng khi **cả hai** chiều bbox < 1% khung (`&&`, không `||` — dải dẹt quanh một dòng là thao tác hợp lệ) |
+| `content` | Đặt theo kind (`Rectangle` / `Ellipse` / `Freehand`) để sidebar T5.11/Story 1.3 nhận diện được |
 
 
 
@@ -152,12 +164,49 @@ T5.0 / T5.0b (schema + port)
 - [ ] T5.6c: tool Typewriter → click textbox cũ → edit (không tạo mới); kéo vị trí persist; xóa (sidebar / empty / Delete) + undo
 - [ ] T5.6d: EPUB textbox neo CFI+offset — đổi font/margin vẫn đúng chỗ; sidebar jump qua CFI; kéo thả nâng cấp legacy `%`; PDF: contract `page-rect` + chặn đặt mới đến G6
 - [ ] Pencil vẽ → persist → mở lại còn nét (sau T5.11e)
+- [ ] T5.11c: Shape (rect / ellipse) kéo thả → thả là lưu; đóng sách mở lại còn đúng chỗ; đổi font size / resize vẫn bám vùng nội dung; click hụt hoặc Esc giữa chừng **không** sinh bản ghi — _code xong 2026-08-15, chờ nghiệm thu tay trên `npm run dev`_
 - [ ] Jump từ sidebar đúng đoạn / đúng trang
 - [ ] Không có màn Notes toàn cục trong nav
 
 ---
 
 
+
+## 4b. Đổi hành vi — nhảy tới ghi chú (2026-08-16)
+
+Nhật ký + quyết định đầy đủ: `_bmad-output/NHATKY_toi_uu_hieu_nang.md` (QĐ-5…QĐ-8).
+Áp dụng đồng nhất cho **cả 3 luồng**: highlight, bookmark, typewriter note — và cả hai host
+(iframe EPUB lẫn document thường).
+
+**Trước đây** một lần nhảy là: ẩn chrome → đặt `visibility: hidden` lên host EPUB → điều hướng →
+chờ cứng 300ms (transition chrome) + 2 rAF + 80ms → **polling mỗi 40ms tới 900ms** để tìm mark →
+gán thẳng `scrollTop` (nhảy tức thì) → nếu chưa thấy thì lặp thêm một vòng 900ms nữa → mới bỏ che.
+Tốt nhất ~420ms màn hình trắng, xấu nhất ~2.3s. Người dùng cảm nhận là "giật" vì thực chất
+**không hề có hoạt ảnh** — đó là che màn hình rồi dịch chuyển tức thời.
+
+**Bây giờ:**
+
+- **Không che viewport** (`visibility: hidden` đã gỡ bỏ hẳn) và **không ép ẩn chrome**.
+  Ẩn/hiện chrome là trạng thái người dùng tự chọn; hơn nữa `chromeHidden` mặc định đã là `true`
+  nên lệnh ẩn thường không đổi gì mà vẫn phải trả 300ms chờ transition. Canh tâm nay tính theo
+  vùng đọc đang thấy (có tham số bù `insetTop`/`insetBottom`) nên không còn gì để chờ.
+- **Chờ theo sự kiện, không polling**: `MutationObserver` trên host + document từng iframe
+  (tự gắn thêm cho iframe mount muộn), `requestAnimationFrame` làm lưới an toàn, timeout 900ms dự phòng.
+- **Hoạt ảnh cuộn thật**: `requestAnimationFrame` + ease-out cubic, 220–400ms theo quãng đường.
+  Dịch < 8px thì đặt thẳng. Quãng quá dài thì **đặt trước tới cách đích ≤1.5 chiều cao viewport**
+  rồi mới animate đoạn cuối — không "bay" qua hàng chục màn hình.
+- **Huỷ sạch**: lần nhảy mới huỷ lần cũ (không cộng dồn, không nhảy sai); người dùng cuộn tay /
+  bấm phím là dừng ngay. Bắt cả `wheel` **bên trong iframe EPUB** (sự kiện iframe không nổi bọt
+  ra document cha).
+- **Tôn trọng `prefers-reduced-motion: reduce`** → đặt vị trí tức thì, không hoạt ảnh.
+- Flash (`ANNOTATION_JUMP_FLASH_CLASS`) chạy **sau** khi chuyển động dừng, để mắt bắt được đích.
+
+Đã xoá: `setAnnotationJumpViewportHidden`, `EpubRendererApi.setJumpViewportHidden`,
+`waitForAnnotationLayoutSettle`, `ANNOTATION_JUMP_PAINT_DELAY_MS`, và alias deprecated
+`scrollAnnotationIntoNearestView`.
+
+**Trạng thái nghiệm thu:** logic thuần đã có test (32 test: toán canh tâm, easing, huỷ hoạt ảnh).
+Ngân sách J1–J7 **chưa đo bằng số** vì cần thao tác tay trong Electron → nợ `PERF-J1J7`.
 
 ## 5. Nợ được chấp nhận (G5) + backlog từ note.txt
 

@@ -53,6 +53,40 @@ T2.3 → T2.5 → T2.6 → T2.7 → T2.8
 - [x] URL lỗi / format sai → message rõ; không bản ghi rỗng
 - [x] Không có UI bookstore / catalog
 
+## 4b. Đổi hành vi — đợt tối ưu hiệu năng import (2026-08-16)
+
+Nhật ký + số đo đầy đủ: `_bmad-output/NHATKY_toi_uu_hieu_nang.md`.
+Thiết kế đã cập nhật ở [SDS §2.6](../software/SDS.md).
+
+**Thứ tự đường import đã đổi.** Trước đây: băm file nguồn → kiểm trùng → copy sang sandbox →
+**băm lại** file đích để lấy metadata ⇒ file bị đọc hết **3 lần**.
+Bây giờ: **copy + băm trong một lượt đi qua dữ liệu** (`electron/files/copy-and-hash.ts`) → kiểm
+trùng bằng sha256 vừa tính → nếu trùng thì **xoá thư mục sandbox vừa tạo** rồi báo trùng.
+
+- BR-03 vẫn được tôn trọng: khi báo trùng thì **chưa có gì được ghi vào DB thư viện**.
+- BR-01 vẫn được tôn trọng: chỉ đọc file nguồn, không bao giờ ghi vào nó.
+- Đánh đổi đã chấp nhận: file trùng tốn thêm một lần ghi đĩa (trùng là case hiếm), và crash giữa
+  chừng có thể để lại thư mục mồ côi → nợ **PERF-ORPHAN1** trong
+  [11_Backlog_tu_note_san_pham.md](./11_Backlog_tu_note_san_pham.md).
+- Số đo (PDF 50MB, trung vị 5 lần): 562.6ms → 132.9ms (**−76.4%**); 200MB: 1950.5ms → 306.3ms (**−84.3%**).
+
+**Có kênh tiến trình import thật.** Thêm kênh một chiều `import:progress` (main → renderer,
+gửi riêng cho cửa sổ đã gọi import, không broadcast) với payload
+`{importId, phase, bytesDone, bytesTotal, fileName}`; `phase` ∈ `download | copy | dedup |
+metadata | persist | done`. Throttle 80ms hoặc 1% tổng byte; đổi pha và sự kiện cuối luôn được phát.
+`ImportProgressDialog` giờ hiện thanh tiến trình **xác định** theo số byte thật, tự lùi về thanh vô
+định khi chưa biết tổng. Sự kiện đầu tiên phát **ngay khi dialog chọn file đóng lại**, trước khi
+chạm đĩa. Vẫn đúng NFR-02: dialog chỉ ở màn Library, không chen vào vùng đang đọc.
+
+**Đọc nội dung sách bớt một bản copy.** `openBookContent` cấp phát sẵn `ArrayBuffer` theo
+`stat.size` và đọc thẳng vào, thay cho `readFile` + copy sang buffer mới.
+Đỉnh RAM: **2.00× → 1.00×** kích thước file. Ràng buộc bảo mật không đổi — vẫn qua
+`assertPathAllowed`, vẫn không trả path thật ra renderer.
+
+**Màn Library bớt N+1.** `SqliteLibraryStore.listAll()` dùng 4 truy vấn cố định thay cho 1 + 3N.
+Đo với schema thật: 1000 cuốn 38.0ms → 7.2ms (**−81%**) — `better-sqlite3` chạy đồng bộ trên
+main process nên mỗi truy vấn thừa là một lát event loop bị chặn.
+
 ## 5. Nợ kỹ thuật được chấp nhận (G2)
 
 G2 **đạt outcome** (import máy + URL — khớp note.txt dòng 1–2). Các mục dưới **không chặn** G3.
