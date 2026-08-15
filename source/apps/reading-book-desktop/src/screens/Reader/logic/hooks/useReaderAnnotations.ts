@@ -39,7 +39,9 @@ import {
   normalizeTypewriterContent,
   typewriterContentIsEmpty,
   readerFreehandToAnnotationInput,
+  parseFreehandLocation,
   serializeFreehandPoints,
+  serializeFreehandShape,
   type AnnotateTool,
   type AnnotationUndoHandlers,
   type DrawToolSettings,
@@ -60,8 +62,8 @@ import {
 } from '@reading-book/shared/models'
 import { overlayApi } from '../../../../bridge'
 import {
+  beginAnnotationJump,
   focusAnnotationInDocument,
-  waitForAnnotationLayoutSettle,
 } from '../../../../reader/annotationJump'
 import type { EpubRendererApi, EpubNavState } from '../../../../reader/renderers/epub'
 import { blurReaderSidebarFocus } from '../../../../reader/readerChromeInteraction'
@@ -608,12 +610,13 @@ export function useReaderAnnotations({
   }
 
   async function jumpToHighlight(h: ReaderHighlight) {
-    setChromeHidden(true)
+    // Không ép ẩn chrome, không che viewport (QĐ-5/QĐ-6): `focusAnnotation`
+    // tự chờ đúng lúc mark xuất hiện rồi cuộn có hoạt ảnh.
+    beginAnnotationJump()
     clearHighlightHandles()
     closeSelectionMenu()
     blurReaderSidebarFocus()
     const epub = epubApiRef.current
-    epub?.setJumpViewportHidden(true)
     try {
       if (h.source === 'epub') {
         const cfi = epubJumpCfi(h)
@@ -622,32 +625,23 @@ export function useReaderAnnotations({
           return
         }
         await epub?.goToLocation(new CfiLocation(cfi))
-        // Wait for chrome resize so center math uses the final viewport.
-        await waitForAnnotationLayoutSettle(true)
-        const focused = await epub?.focusAnnotation({
+        const outcome = await epub?.focusAnnotation({
           kind: 'highlight',
           id: h.id,
         })
-        if (!focused) {
-          // Location opened; mark may still be painting — one more settle pass.
-          await waitForAnnotationLayoutSettle(false)
-          await epub?.focusAnnotation({
-            kind: 'highlight',
-            id: h.id,
-          })
-        }
+        // Chỉ báo khi thật sự không tìm thấy mark. 'interrupted' (người dùng tự
+        // cuộn / bấm sang ghi chú khác) không phải lỗi — báo là dối và chen ngang.
+        if (outcome === 'not-found') setToast('Could not jump to highlight.')
         return
       }
       goChapterRef.current(h.chapterIndex)
-      await waitForAnnotationLayoutSettle(true)
-      await focusAnnotationInDocument(document, {
+      const outcome = await focusAnnotationInDocument(document, {
         kind: 'highlight',
         id: h.id,
       })
+      if (outcome === 'not-found') setToast('Could not jump to highlight.')
     } catch {
       setToast('Could not jump to highlight.')
-    } finally {
-      epub?.setJumpViewportHidden(false)
     }
   }
 
@@ -800,28 +794,26 @@ export function useReaderAnnotations({
   }
 
   async function jumpToBookmark(bookmark: ReaderBookmark) {
-    setChromeHidden(true)
+    beginAnnotationJump()
     clearHighlightHandles()
     closeSelectionMenu()
     blurReaderSidebarFocus()
     const epub = epubApiRef.current
-    epub?.setJumpViewportHidden(true)
     try {
       const location = readerBookmarkJumpLocation(bookmark)
       if (location instanceof CfiLocation) {
         await epub?.goToLocation(location)
-        // Bookmarks have no painted mark — settle layout after chrome hide so
-        // epubjs resize does not yank the view back to the section start.
-        await waitForAnnotationLayoutSettle(true)
-        epub?.resize()
+        // Bookmark không có mark để canh tâm nên không đi qua `focusAnnotation`.
+        // KHÔNG gọi `resize()` ở đây: kích thước host không đổi nữa (đã bỏ ẩn
+        // chrome) nên nó là no-op; còn khi kích thước có đổi thì epubjs
+        // `onResized` gọi `display(this.location.start.cfi)` với location CŨ
+        // (reportLocation cập nhật sau, trong rAF) → kéo view ngược về chỗ trước
+        // khi nhảy, huỷ luôn cú nhảy bookmark.
         return
       }
       goChapterRef.current(bookmark.chapterIndex)
-      await waitForAnnotationLayoutSettle(true)
     } catch {
       setToast('Could not jump to bookmark.')
-    } finally {
-      epub?.setJumpViewportHidden(false)
     }
   }
 
@@ -1135,12 +1127,11 @@ export function useReaderAnnotations({
   }
 
   async function jumpToTypewriterNote(note: ReaderTypewriterNote) {
-    setChromeHidden(true)
+    beginAnnotationJump()
     clearHighlightHandles()
     closeSelectionMenu()
     blurReaderSidebarFocus()
     const epub = epubApiRef.current
-    epub?.setJumpViewportHidden(true)
     try {
       const loc = parseTypewriterLocation(note.positionData)
       if (note.source === 'epub' || isEpubSurfaceRef.current) {
@@ -1152,18 +1143,11 @@ export function useReaderAnnotations({
         } else {
           goChapterRef.current(note.chapterIndex)
         }
-        await waitForAnnotationLayoutSettle(true)
-        const focused = await epub?.focusAnnotation({
+        const outcome = await epub?.focusAnnotation({
           kind: 'typewriter',
           id: note.id,
         })
-        if (!focused) {
-          await waitForAnnotationLayoutSettle(false)
-          await epub?.focusAnnotation({
-            kind: 'typewriter',
-            id: note.id,
-          })
-        }
+        if (outcome === 'not-found') setToast('Could not jump to typewriter note.')
         return
       }
       if (loc?.anchor === 'page-rect') {
@@ -1171,15 +1155,13 @@ export function useReaderAnnotations({
       } else {
         goChapterRef.current(note.chapterIndex)
       }
-      await waitForAnnotationLayoutSettle(true)
-      await focusAnnotationInDocument(document, {
+      const outcome = await focusAnnotationInDocument(document, {
         kind: 'typewriter',
         id: note.id,
       })
+      if (outcome === 'not-found') setToast('Could not jump to typewriter note.')
     } catch {
       setToast('Could not jump to typewriter note.')
-    } finally {
-      epub?.setJumpViewportHidden(false)
     }
   }
 
@@ -1440,8 +1422,8 @@ export function useReaderAnnotations({
   }
 
   /**
-   * Commit a finished pencil stroke into session state + SQLite (T5.11e).
-   * Accepts either a draft payload or raw points + chapter.
+   * Commit a finished pencil stroke or shape into session state + SQLite
+   * (T5.11e / T5.11c). Accepts either a draft payload or raw points + chapter.
    */
   function handleFreehandStrokeComplete(
     input:
@@ -1450,6 +1432,7 @@ export function useReaderAnnotations({
   ) {
     const points = input.points
     if (points.length === 0) return
+    const shapeKind = 'shapeKind' in input ? input.shapeKind : undefined
     const settings = drawSettingsRef.current
     const colorHex =
       'colorHex' in input && input.colorHex
@@ -1460,12 +1443,24 @@ export function useReaderAnnotations({
         ? input.strokeWidth
         : settings.strokeWidth
     const now = new Date().toISOString()
+    const start = points[0]
+    const end = points[points.length - 1]
+    // Shapes persist as a sorted [topLeft, bottomRight] bbox; parse it back so
+    // session state matches exactly what a later reopen will hydrate (T5.11c).
+    const locationData =
+      shapeKind && start && end
+        ? serializeFreehandShape(shapeKind, start, end)
+        : serializeFreehandPoints(points)
+    const shapePoints = shapeKind
+      ? (parseFreehandLocation(locationData)?.points ?? points)
+      : points
     const stroke: ReaderShapeAnnotation = {
       id: nextReaderOverlayId('ink'),
       type: 'freehand',
       chapterIndex: input.chapterIndex,
-      locationData: serializeFreehandPoints(points),
-      points,
+      locationData,
+      points: shapePoints,
+      ...(shapeKind ? { shapeKind } : {}),
       colorHex,
       strokeWidth,
       status: 'None',

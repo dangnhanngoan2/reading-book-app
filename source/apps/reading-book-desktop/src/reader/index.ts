@@ -3,11 +3,12 @@ export {
   focusAnnotationInDocument,
   focusAnnotationInEpubHost,
   scrollAnnotationIntoCenterView,
-  scrollAnnotationIntoNearestView,
-  setAnnotationJumpViewportHidden,
-  waitForAnnotationLayoutSettle,
   type AnnotationFocusTarget,
 } from './annotationJump'
+export {
+  cancelActiveAnnotationScroll,
+  prefersReducedMotion,
+} from './annotationScrollAnimation'
 export {
   DomCssOverlay,
   highlightsToEpubMarks,

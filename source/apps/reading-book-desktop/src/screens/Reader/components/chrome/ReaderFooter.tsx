@@ -130,6 +130,8 @@ export function ReaderFooter({
 
   return (
     <footer
+      // Đè lên vùng đọc → canh tâm khi nhảy tới ghi chú phải trừ chiều cao này.
+      data-reader-chrome="bottom"
       className="fixed inset-x-0 bottom-0 z-[90] flex h-10 items-center justify-between gap-3 border-t border-lib-border-soft bg-lib-surface-strong pl-12 pr-4 backdrop-blur-md sm:h-10 sm:pl-14"
       onClick={(e) => e.stopPropagation()}
     >

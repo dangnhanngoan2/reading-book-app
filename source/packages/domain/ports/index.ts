@@ -2,7 +2,11 @@ export type { LibraryStore } from './library-store.js';
 export type { CollectionStore } from './collection-store.js';
 export type { AnnotationQuery, OverlayStore } from './overlay-store.js';
 
-export type { DocumentImporter, ImportResult } from './document-importer.js';
+export type {
+  DocumentImporter,
+  ImportResult,
+  PrecomputedFileDigest,
+} from './document-importer.js';
 export type { UrlDocumentFetcher, UrlFetchResult } from './url-document-fetcher.js';
 export type { DocumentNormalizer, NormalizeResult } from './document-normalizer.js';
 

@@ -1,4 +1,8 @@
-import type { DocumentImporter, ImportResult } from '@reading-book/domain'
+import type {
+  DocumentImporter,
+  ImportResult,
+  PrecomputedFileDigest,
+} from '@reading-book/domain'
 import { DocumentFormat } from '@reading-book/domain'
 import { resolveFormatFromExtension } from '@reading-book/config'
 import { XMLParser } from 'fast-xml-parser'
@@ -319,7 +323,10 @@ export const epubAdapter: DocumentImporter = {
     return resolveFormatFromExtension(ext) === DocumentFormat.Epub
   },
 
-  async import(filePath: string): Promise<ImportResult> {
+  async import(
+    filePath: string,
+    digest?: PrecomputedFileDigest,
+  ): Promise<ImportResult> {
     let title: string | undefined
     let authorNames: string[] | undefined
     let coverPath: string | undefined
@@ -346,6 +353,7 @@ export const epubAdapter: DocumentImporter = {
       description,
       genreNames,
       pageCount,
+      ...digest,
     })
   },
 }

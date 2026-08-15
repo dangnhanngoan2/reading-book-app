@@ -7,11 +7,42 @@ import type {
 } from '../ipc/api-types'
 import { assertPathAllowed } from './sandbox'
 
-/** Copy into a standalone ArrayBuffer (avoid Node Buffer pool / IPC edge cases). */
-function bufferToArrayBuffer(buf: Buffer): ArrayBuffer {
-  const copy = new Uint8Array(buf.byteLength)
-  copy.set(buf)
-  return copy.buffer
+/**
+ * Đọc thẳng vào một `ArrayBuffer` cấp phát sẵn theo `stat.size`.
+ *
+ * Thay cho `readFile` + copy sang buffer mới (đo được đỉnh RAM đúng 2.00× kích thước
+ * file — ngân sách P5 yêu cầu ≤ 1.2×; cách này đo được 1.00×). Vẫn giữ nguyên ý định
+ * an toàn của bản copy cũ: `new ArrayBuffer(n)` là vùng nhớ riêng, không dính Node
+ * Buffer pool nên không thể lộ dữ liệu của allocation hàng xóm qua IPC.
+ */
+async function readFileIntoArrayBuffer(filePath: string): Promise<ArrayBuffer> {
+  const handle = await fsp.open(filePath, 'r')
+  try {
+    const stat = await handle.stat()
+    const data = new ArrayBuffer(stat.size)
+    const view = new Uint8Array(data)
+
+    let offset = 0
+    while (offset < view.byteLength) {
+      const { bytesRead } = await handle.read(
+        view,
+        offset,
+        view.byteLength - offset,
+        offset,
+      )
+      if (bytesRead <= 0) break
+      offset += bytesRead
+    }
+
+    if (offset !== view.byteLength) {
+      throw new Error(
+        `Đọc thiếu nội dung sách: ${offset}/${view.byteLength} byte`,
+      )
+    }
+    return data
+  } finally {
+    await handle.close()
+  }
 }
 
 function fail(
@@ -51,8 +82,7 @@ export async function openBookContent(bookId: string): Promise<OpenBookContentRe
   }
 
   try {
-    const buf = await fsp.readFile(resolved)
-    const data = bufferToArrayBuffer(buf)
+    const data = await readFileIntoArrayBuffer(resolved)
     return {
       ok: true,
       bookId: id,

@@ -199,6 +199,7 @@ export function LibraryScreen() {
         open={progress !== null}
         status={progress?.status ?? 'Importing…'}
         filename={progress?.filename}
+        percent={progress?.percent}
       />
 
       <ImportConflictDialog

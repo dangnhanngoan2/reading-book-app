@@ -58,11 +58,14 @@ export {
   appendFreehandPoint,
   clampFreehandPoint,
   clientPointToNormalized,
+  freehandContentLabel,
+  isFreehandShapeKind,
   parseFreehandLocation,
   readerFreehandPageNumber,
   readerFreehandToAnnotationInput,
   serializeFreehandLocation,
   serializeFreehandPoints,
+  serializeFreehandShape,
   type FreehandAnnotationInput,
 } from './freehand-persistence.js'
 export {
@@ -84,6 +87,8 @@ export type { CollectionSummary } from './collection-summary.js'
 export type {
   ImportClientResult,
   ImportErrorCode,
+  ImportProgressPhase,
+  ImportProgressUpdate,
   ImportToastVariant,
 } from './import-client.js'
 export {
@@ -139,8 +144,11 @@ export {
   type ReaderShapeAnnotation,
   type ReaderSignature,
   type FreehandDraftStroke,
+  type FreehandGeometryLocation,
   type FreehandPathLocation,
   type FreehandPoint,
+  type FreehandShapeKind,
+  type FreehandShapeLocation,
   type TypewriterDraft,
   type TypewriterMark,
   type TypewriterMovePayload,

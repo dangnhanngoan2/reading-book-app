@@ -88,6 +88,31 @@ export interface ImportResult {
   errorMessage?: string
 }
 
+/** Các pha của một lần import, theo đúng thứ tự xảy ra. */
+export type ImportProgressPhase =
+  | 'download'
+  | 'copy'
+  | 'dedup'
+  | 'metadata'
+  | 'persist'
+  | 'done'
+
+/**
+ * Sự kiện tiến trình import (main → renderer).
+ *
+ * `importId` phân biệt các lần import: event của lần import cũ phải bị renderer
+ * bỏ qua thay vì cập nhật nhầm thanh tiến trình đang chạy.
+ * `bytesTotal = 0` nghĩa là chưa biết tổng (ví dụ pha tải URL).
+ */
+export interface ImportProgressEvent {
+  importId: string
+  phase: ImportProgressPhase
+  bytesDone: number
+  bytesTotal: number
+  /** Chỉ tên file để hiển thị — không bao giờ là đường dẫn thật (bảo mật). */
+  fileName: string
+}
+
 export interface MutationResult {
   ok: boolean
   id: string | null
@@ -258,6 +283,8 @@ export interface DesktopApi {
   import: {
     fromFile(): Promise<ImportResult>
     fromUrl(url: string): Promise<ImportResult>
+    /** Nghe tiến trình import; trả về hàm huỷ đăng ký. */
+    onProgress(listener: (event: ImportProgressEvent) => void): () => void
   }
   overlay: {
     listAnnotations(input: ListAnnotationsInput): Promise<AnnotationDto[]>

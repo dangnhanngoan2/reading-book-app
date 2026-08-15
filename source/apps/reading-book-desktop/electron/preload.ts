@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi } from './ipc/api-types'
+import type { DesktopApi, ImportProgressEvent } from './ipc/api-types'
 import {
   AppChannels,
   ImportChannels,
@@ -36,6 +36,16 @@ const api: DesktopApi = {
   import: {
     fromFile: () => ipcRenderer.invoke(ImportChannels.fromFile),
     fromUrl: (url) => ipcRenderer.invoke(ImportChannels.fromUrl, url),
+    onProgress: (listener) => {
+      // Chỉ chuyển tiếp payload, không đưa `IpcRendererEvent` ra renderer.
+      const wrapped = (_event: unknown, payload: ImportProgressEvent): void => {
+        listener(payload)
+      }
+      ipcRenderer.on(ImportChannels.progress, wrapped)
+      return () => {
+        ipcRenderer.removeListener(ImportChannels.progress, wrapped)
+      }
+    },
   },
   overlay: {
     listAnnotations: (input) =>

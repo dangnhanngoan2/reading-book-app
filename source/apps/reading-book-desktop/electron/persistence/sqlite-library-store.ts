@@ -422,7 +422,14 @@ export class SqliteLibraryStore implements LibraryStore {
     run()
   }
 
-  /** All books newest-first, with joined author / genre names + session. */
+  /**
+   * All books newest-first, with joined author / genre names + session.
+   *
+   * Dùng **4 truy vấn cố định** rồi gộp trong bộ nhớ, thay vì 1 + 3N truy vấn.
+   * `better-sqlite3` chạy đồng bộ trên main process nên mỗi truy vấn thừa là một
+   * lát event loop bị chặn; đo được 38.0ms → 7.2ms với 1000 cuốn (−81%), xem
+   * `spikes/perf-library/` và §1 nhật ký tối ưu.
+   */
   async listAll(): Promise<BookListItem[]> {
     const rows = this.db
       .prepare(
@@ -430,12 +437,83 @@ export class SqliteLibraryStore implements LibraryStore {
       )
       .all() as BookRow[]
 
+    const authorsByBook = this.allAuthorNamesByBook()
+    const genresByBook = this.allGenreNamesByBook()
+    const sessionsByBook = this.allReadingSessionSummaries()
+
     return rows.map((row) => ({
       book: rowToBook(row),
-      authorNames: this.authorNamesForBook(row.id),
-      genreNames: this.genreNamesForBook(row.id),
-      session: this.getReadingSessionSummary(row.id),
+      authorNames: (authorsByBook.get(row.id) ?? []).join(', '),
+      genreNames: genresByBook.get(row.id) ?? [],
+      session: sessionsByBook.get(row.id),
     }))
+  }
+
+  /** Tên tác giả của mọi cuốn, giữ đúng thứ tự `sort_order` rồi `name`. */
+  private allAuthorNamesByBook(): Map<string, string[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT ba.book_id AS book_id, a.name AS name
+         FROM book_authors ba
+         JOIN authors a ON a.id = ba.author_id
+         ORDER BY ba.book_id, ba.sort_order ASC, a.name ASC`,
+      )
+      .all() as { book_id: string; name: string }[]
+
+    const byBook = new Map<string, string[]>()
+    for (const row of rows) {
+      const list = byBook.get(row.book_id)
+      if (list) list.push(row.name)
+      else byBook.set(row.book_id, [row.name])
+    }
+    return byBook
+  }
+
+  /** Tên thể loại của mọi cuốn, giữ đúng thứ tự `name`. */
+  private allGenreNamesByBook(): Map<string, string[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT bg.book_id AS book_id, g.name AS name
+         FROM book_genres bg
+         JOIN genres g ON g.id = bg.genre_id
+         ORDER BY bg.book_id, g.name ASC`,
+      )
+      .all() as { book_id: string; name: string }[]
+
+    const byBook = new Map<string, string[]>()
+    for (const row of rows) {
+      const list = byBook.get(row.book_id)
+      if (list) list.push(row.name)
+      else byBook.set(row.book_id, [row.name])
+    }
+    return byBook
+  }
+
+  /**
+   * Tóm tắt phiên đọc của mọi cuốn. Bỏ qua hàng không dựng được nhãn hiển thị —
+   * giữ đúng hành vi của `getReadingSessionSummary` (không trả CFI thô ra Library).
+   */
+  private allReadingSessionSummaries(): Map<string, ReadingSessionSummary> {
+    const rows = this.db
+      .prepare(
+        `SELECT book_id, last_read_location, updated_at FROM reading_session_states`,
+      )
+      .all() as {
+      book_id: string
+      last_read_location: string
+      updated_at: string
+    }[]
+
+    const byBook = new Map<string, ReadingSessionSummary>()
+    for (const row of rows) {
+      const label = displayLabelFromStoredLocation(row.last_read_location)
+      if (!label) continue
+      byBook.set(row.book_id, {
+        lastReadLocation: label,
+        lastReadAt: row.updated_at,
+      })
+    }
+    return byBook
   }
 
   authorNamesForBook(bookId: string): string {

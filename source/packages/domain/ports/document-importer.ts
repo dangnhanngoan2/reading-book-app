@@ -24,10 +24,25 @@ export interface ImportResult {
 }
 
 /**
+ * Digest đã được tầng hạ tầng tính sẵn trong lúc copy vào sandbox.
+ *
+ * Cho phép adapter bỏ qua bước băm lại file, giữ đúng **một lượt đọc toàn bộ file**
+ * cho mỗi lần import (ngân sách hiệu năng P1). Domain chỉ khai báo hình dạng dữ liệu,
+ * không thực hiện I/O.
+ */
+export interface PrecomputedFileDigest {
+  sha256: string;
+  fileSizeBytes: number;
+}
+
+/**
  * Import a local document into the sandbox and extract metadata (SDS §2.6).
  * Adapters: Epub / Pdf / Txt / Md Importers.
+ *
+ * `digest` là tuỳ chọn: khi caller đã băm file lúc copy thì truyền vào để adapter
+ * không đọc lại file lần nữa; khi thiếu, adapter tự băm (tương thích ngược).
  */
 export interface DocumentImporter {
   canHandle(path: string): boolean;
-  import(path: string): Promise<ImportResult>;
+  import(path: string, digest?: PrecomputedFileDigest): Promise<ImportResult>;
 }

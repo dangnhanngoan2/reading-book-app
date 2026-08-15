@@ -5,10 +5,13 @@
     "apps/*",
     "packages/*"
   ],
-  "overrides": {
-    "lightningcss": "1.30.1"
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck:packages": "tsc -p packages/domain/tsconfig.json && tsc -p packages/shared/tsconfig.json && tsc -p packages/config/tsconfig.json"
   },
   "devDependencies": {
-    "babel-plugin-module-resolver": "^5.0.3"
+    "babel-plugin-module-resolver": "^5.0.3",
+    "vitest": "^3.2.4"
   }
 }

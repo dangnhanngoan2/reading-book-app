@@ -82,6 +82,7 @@ export type {
   LinkLibraryOptions,
   SyncService,
   SyncStatus,
+  PrecomputedFileDigest,
 } from './ports/index.js';
 export {
   NoOpAiProvider,

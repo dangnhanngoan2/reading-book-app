@@ -14,6 +14,7 @@ import type {
   FontWeight,
   FreehandDraftStroke,
   FreehandPoint,
+  FreehandShapeKind,
   HighlightHandleRect,
   InteractionTool,
   ReaderShapeAnnotation,
@@ -33,7 +34,7 @@ import {
 } from '@reading-book/shared/models'
 import {
   focusAnnotationInEpubHost,
-  setAnnotationJumpViewportHidden,
+  type AnnotationFocusOutcome,
   type AnnotationFocusTarget,
 } from '../../annotationJump'
 import type { DomCssOverlay } from '../../overlays/dom-css-overlay'
@@ -124,12 +125,9 @@ export type EpubRendererApi = Pick<
    * After `goToLocation`, instant center-scroll + flash the painted annotation
    * mark (searches all section iframes in continuous mode).
    */
-  focusAnnotation: (target: AnnotationFocusTarget) => Promise<boolean>
-  /**
-   * Hide the EPUB host during jump navigation so only the final centered
-   * frame is shown (Read Era / Foxit style).
-   */
-  setJumpViewportHidden: (hidden: boolean) => void
+  focusAnnotation: (
+    target: AnnotationFocusTarget,
+  ) => Promise<AnnotationFocusOutcome>
   /**
    * Resolve a 1-based UI page into a JPEG thumbnail data URL (cover image,
    * live snapshot, or rasterized spine section).
@@ -193,10 +191,10 @@ type EpubRendererProps = {
    */
   interactionTool?: InteractionTool
   /**
-   * Pencil-only drawing signal (shape/eraser stay inert until T5.11c/d).
-   * Toolbar `activeTool === ''` while `interactionTool` is `annotate`.
+   * Active drawing signal — pencil path or shape drag (eraser stays inert
+   * until T5.11d). Toolbar `activeTool` while `interactionTool` is `annotate`.
    */
-  drawingTool?: 'pencil' | null
+  drawingTool?: 'pencil' | 'shape' | null
   drawSettings?: DrawToolSettings
   /** Session freehand strokes for the open book (T5.11b). */
   freehandStrokes?: ReaderShapeAnnotation[]
@@ -385,12 +383,9 @@ function toApi(
       handle.loadSpinePreviewHtml(visibleIndex),
     focusAnnotation: async (target) => {
       const host = getHost()
-      if (!host) return false
+      if (!host) return 'not-found'
       repaintHighlights()
       return focusAnnotationInEpubHost(host, target)
-    },
-    setJumpViewportHidden: (hidden) => {
-      setAnnotationJumpViewportHidden(getHost(), hidden)
     },
     getPagePreview: async (page) => {
       if (!Number.isFinite(page) || page < 1) return null
@@ -474,6 +469,12 @@ function iframeContentSizesEqual(
   if (!a || !b) return false
   return a.width === b.width && a.height === b.height
 }
+
+/**
+ * Smallest shape worth persisting — 1% of the content box on a side (T5.11c).
+ * Both sides must fall under it: a deliberate thin band around one line is valid.
+ */
+const MIN_SHAPE_SIZE_NORMALIZED = 0.01
 
 /** In-flow synthetic cover for continuous scroll (not a fixed viewport overlay). */
 const SCROLL_COVER_ATTR = 'data-epub-synthetic-cover'
@@ -818,9 +819,13 @@ export function EpubRenderer({
     doc: Document
     chapterIndex: number
     points: FreehandPoint[]
+    /** Absent = pencil path; set = shape drag anchored at `points[0]` (T5.11c). */
+    shapeKind?: FreehandShapeKind
     colorHex: string
     strokeWidth: number
   } | null>(null)
+  /** Detach the in-iframe Escape listener that guards an open shape drag (T5.11c). */
+  const inkEscapeCleanupRef = useRef<(() => void) | null>(null)
   const [inkDraft, setInkDraft] = useState<FreehandDraftStroke | null>(null)
   const onTypewriterPlaceRef = useRef(onTypewriterPlace)
   onTypewriterPlaceRef.current = onTypewriterPlace
@@ -852,6 +857,9 @@ export function EpubRenderer({
             ? {
                 chapterIndex: inkDraftRef.current.chapterIndex,
                 points: inkDraftRef.current.points,
+                ...(inkDraftRef.current.shapeKind
+                  ? { shapeKind: inkDraftRef.current.shapeKind }
+                  : {}),
                 colorHex: inkDraftRef.current.colorHex,
                 strokeWidth: inkDraftRef.current.strokeWidth,
               }
@@ -878,10 +886,17 @@ export function EpubRenderer({
       }
       const localPoint = iframeClientToNormalizedInkPoint(doc, clientX, clientY)
       if (!localPoint) return
-      session.points = appendFreehandPoint(session.points, localPoint)
+      if (session.shapeKind) {
+        // Shape drag: the anchor stays put, only the free corner follows.
+        const anchor = session.points[0] ?? localPoint
+        session.points = [anchor, localPoint]
+      } else {
+        session.points = appendFreehandPoint(session.points, localPoint)
+      }
       const draft: FreehandDraftStroke = {
         chapterIndex: session.chapterIndex,
         points: session.points,
+        ...(session.shapeKind ? { shapeKind: session.shapeKind } : {}),
         colorHex: session.colorHex,
         strokeWidth: session.strokeWidth,
       }
@@ -899,15 +914,27 @@ export function EpubRenderer({
       if (!session || session.pointerId !== pointerId) return
       inkDraftRef.current = null
       setInkDraft(null)
+      inkEscapeCleanupRef.current?.()
+      inkEscapeCleanupRef.current = null
       try {
         session.doc.documentElement.releasePointerCapture(pointerId)
       } catch {
         /* ignore */
       }
-      if (commit && session.points.length > 0) {
+      // A shape that never grew is a click, not a drag — drop it silently (AC5).
+      const start = session.points[0]
+      const end = session.points[session.points.length - 1]
+      const shapeTooSmall =
+        Boolean(session.shapeKind) &&
+        (!start ||
+          !end ||
+          (Math.abs(end.x - start.x) < MIN_SHAPE_SIZE_NORMALIZED &&
+            Math.abs(end.y - start.y) < MIN_SHAPE_SIZE_NORMALIZED))
+      if (commit && session.points.length > 0 && !shapeTooSmall) {
         const completed: FreehandDraftStroke = {
           chapterIndex: session.chapterIndex,
           points: session.points,
+          ...(session.shapeKind ? { shapeKind: session.shapeKind } : {}),
           colorHex: session.colorHex,
           strokeWidth: session.strokeWidth,
         }
@@ -1473,10 +1500,11 @@ export function EpubRenderer({
             }
 
             // Crosshair annotate tools: placement wins — block text selection.
-            // Pencil (T5.11b): start a freehand stroke; shape/eraser stay no-ops.
+            // Pencil (T5.11b) draws a path; Shape (T5.11c) drags out a bbox.
             if (tool === 'annotate') {
               event.preventDefault()
-              if (drawingToolRef.current !== 'pencil') return
+              const drawing = drawingToolRef.current
+              if (drawing !== 'pencil' && drawing !== 'shape') return
 
               const point = iframeClientToNormalizedInkPoint(
                 doc,
@@ -1488,10 +1516,19 @@ export function EpubRenderer({
               const settings = drawSettingsRef.current
               const colorHex = settings?.colorHex ?? '#ef4444'
               const strokeWidth = settings?.strokeWidth ?? 2
+              const shapeKind =
+                drawing === 'shape'
+                  ? (settings?.shapeKind ?? 'rect')
+                  : undefined
               const chapterIndex = typewriterChapterIndexRef.current
+              // Shape keeps exactly two points: [anchor, free corner].
+              const points: FreehandPoint[] = shapeKind
+                ? [point, point]
+                : [point]
               const draft: FreehandDraftStroke = {
                 chapterIndex,
-                points: [point],
+                points,
+                ...(shapeKind ? { shapeKind } : {}),
                 colorHex,
                 strokeWidth,
               }
@@ -1499,12 +1536,27 @@ export function EpubRenderer({
                 pointerId: event.pointerId,
                 doc,
                 chapterIndex,
-                points: [point],
+                points,
+                ...(shapeKind ? { shapeKind } : {}),
                 colorHex,
                 strokeWidth,
               }
               setInkDraft(draft)
               paintInkLayerNowRef.current(draft)
+              if (shapeKind) {
+                // Escape inside the EPUB iframe never reaches the top-window
+                // handler, so guard the drag on this document (T5.11c).
+                const pointerId = event.pointerId
+                const onInkEscape = (keyEvent: KeyboardEvent) => {
+                  if (keyEvent.key !== 'Escape') return
+                  keyEvent.preventDefault()
+                  endInkDraftStrokeRef.current(pointerId, false)
+                }
+                doc.addEventListener('keydown', onInkEscape)
+                inkEscapeCleanupRef.current = () => {
+                  doc.removeEventListener('keydown', onInkEscape)
+                }
+              }
               try {
                 doc.documentElement.setPointerCapture(event.pointerId)
               } catch {
@@ -1958,6 +2010,9 @@ export function EpubRenderer({
       window.removeEventListener('pointercancel', onGlobalPointerEnd, true)
       clearHandPanGesture()
     }
+    // `clearHandPanGesture` is re-created every render; adding it would re-run
+    // this effect each time and the cleanup would abort a pan mid-drag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
 
   useEffect(() => {
@@ -2349,7 +2404,18 @@ export function EpubRenderer({
     if (inkDraftRef.current.chapterIndex === typewriterChapterIndex) return
     inkDraftRef.current = null
     setInkDraft(null)
+    inkEscapeCleanupRef.current?.()
+    inkEscapeCleanupRef.current = null
   }, [typewriterChapterIndex])
+
+  // Tool left Shape mid-drag (Escape swallowed by the top-window handler, or a
+  // toolbar switch): drop the draft so it never commits on pointerup (AC5).
+  useEffect(() => {
+    if (drawingTool === 'shape') return
+    const session = inkDraftRef.current
+    if (!session?.shapeKind) return
+    endInkDraftStrokeRef.current(session.pointerId, false)
+  }, [drawingTool])
 
   // Paint session freehand strokes into the iframe ink layer (T5.11b).
   useEffect(() => {

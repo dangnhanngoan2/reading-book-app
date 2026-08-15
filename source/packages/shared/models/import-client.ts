@@ -19,3 +19,24 @@ export type ImportClientResult = {
 }
 
 export type ImportToastVariant = 'success' | 'error' | 'info'
+
+/** Các pha của một lần import (khớp `ImportProgressPhase` phía desktop main). */
+export type ImportProgressPhase =
+  | 'download'
+  | 'copy'
+  | 'dedup'
+  | 'metadata'
+  | 'persist'
+  | 'done'
+
+/**
+ * Cập nhật tiến trình import, không phụ thuộc nền tảng.
+ * `bytesTotal = 0` nghĩa là chưa biết tổng → UI hiển thị thanh vô định.
+ */
+export type ImportProgressUpdate = {
+  importId: string
+  phase: ImportProgressPhase
+  bytesDone: number
+  bytesTotal: number
+  fileName: string
+}

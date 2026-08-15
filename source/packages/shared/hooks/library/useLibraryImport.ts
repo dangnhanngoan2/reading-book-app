@@ -1,13 +1,32 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   ImportClientResult,
+  ImportProgressPhase,
+  ImportProgressUpdate,
   ImportToastVariant,
 } from '../../models/import-client.js'
 
 type ProgressState = {
   status: string
   filename?: string
+  /** 0–100 khi biết tổng số byte; `undefined` → thanh vô định. */
+  percent?: number
 } | null
+
+/** Nhãn hiển thị cho từng pha (giữ nguyên chuỗi UI tiếng Anh của app). */
+const PHASE_STATUS: Record<ImportProgressPhase, string> = {
+  download: 'Downloading…',
+  copy: 'Copying…',
+  dedup: 'Checking library…',
+  metadata: 'Reading metadata…',
+  persist: 'Saving…',
+  done: 'Finishing…',
+}
+
+function percentOf(bytesDone: number, bytesTotal: number): number | undefined {
+  if (bytesTotal <= 0) return undefined
+  return Math.max(0, Math.min(100, Math.round((bytesDone / bytesTotal) * 100)))
+}
 
 type ToastState = {
   message: string
@@ -22,6 +41,11 @@ type ConflictState = {
 export type LibraryImportClient = {
   fromFile: () => Promise<ImportClientResult>
   fromUrl: (url: string) => Promise<ImportClientResult>
+  /**
+   * Tuỳ chọn: đăng ký nhận tiến trình từ nền tảng, trả về hàm huỷ đăng ký.
+   * Nền tảng nào chưa có kênh progress thì bỏ trống → UI dùng thanh vô định.
+   */
+  onProgress?: (listener: (update: ImportProgressUpdate) => void) => () => void
 }
 
 export type UseLibraryImportOptions = {
@@ -56,12 +80,54 @@ export function useLibraryImport({
 
   const clearToast = useCallback(() => setToast(null), [])
 
+  // Lần import đang chạy: dùng để bỏ qua event của lần import cũ (QĐ-3).
+  const importingRef = useRef(false)
+  const activeImportIdRef = useRef<string | null>(null)
+
+  const subscribe = client.onProgress
+  useEffect(() => {
+    if (!subscribe) return undefined
+
+    return subscribe((update) => {
+      if (!importingRef.current) return
+
+      // `done` của lần import CŨ có thể tới sau khi lần mới đã bắt đầu. Phải bỏ
+      // qua trước khi chốt id, nếu không nó sẽ khoá ref vào id cũ và mọi event
+      // của lần mới bị lọc mất → thanh tiến trình đứng im.
+      if (update.phase === 'done') return
+
+      if (activeImportIdRef.current === null) {
+        activeImportIdRef.current = update.importId
+      } else if (activeImportIdRef.current !== update.importId) {
+        return // event của lần import trước — bỏ qua, không cập nhật nhầm UI
+      }
+
+      setProgress({
+        status: PHASE_STATUS[update.phase],
+        filename: update.fileName || undefined,
+        percent: percentOf(update.bytesDone, update.bytesTotal),
+      })
+    })
+  }, [subscribe])
+
+  function beginImport(initial: ProgressState) {
+    importingRef.current = true
+    activeImportIdRef.current = null
+    setProgress(initial)
+  }
+
+  function endImport() {
+    importingRef.current = false
+    activeImportIdRef.current = null
+    setProgress(null)
+  }
+
   function showToast(message: string, variant: ImportToastVariant = 'info') {
     setToast({ message, variant })
   }
 
   async function handleFromDevice() {
-    setProgress({ status: 'Importing…' })
+    beginImport({ status: 'Importing…' })
     try {
       const result = await client.fromFile()
       if (result.ok && result.bookId) {
@@ -82,7 +148,7 @@ export function useLibraryImport({
     } catch {
       setToast({ message: 'Could not import file.', variant: 'error' })
     } finally {
-      setProgress(null)
+      endImport()
     }
   }
 
@@ -92,7 +158,7 @@ export function useLibraryImport({
 
   async function handleUrlSubmit(url: string) {
     setUrlDialogOpen(false)
-    setProgress({
+    beginImport({
       status: 'Downloading…',
       filename: filenameFromUrl(url),
     })
@@ -118,7 +184,7 @@ export function useLibraryImport({
     } catch {
       setToast({ message: 'Could not start URL import.', variant: 'error' })
     } finally {
-      setProgress(null)
+      endImport()
     }
   }
 

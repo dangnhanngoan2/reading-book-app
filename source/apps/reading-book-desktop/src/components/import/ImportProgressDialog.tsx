@@ -3,18 +3,27 @@ export type ImportProgressDialogProps = {
   /** e.g. "Importing…" / "Downloading…" */
   status: string
   filename?: string
+  /** 0–100 khi main báo được tổng số byte; bỏ trống → thanh vô định. */
+  percent?: number
 }
 
 /**
- * UX-IMP progress — indeterminate Importing / Downloading overlay (T2.10).
+ * UX-IMP progress — Importing / Downloading overlay (T2.10).
+ *
+ * Thanh tiến trình chạy theo số byte thật khi main gửi `import:progress`
+ * (ngân sách P3), tự lùi về thanh vô định khi chưa biết tổng.
  * No Cancel: Main does not support abort in G2.
  */
 export function ImportProgressDialog({
   open,
   status,
   filename,
+  percent,
 }: ImportProgressDialogProps) {
   if (!open) return null
+
+  const determinate = typeof percent === 'number' && Number.isFinite(percent)
+  const clamped = determinate ? Math.max(0, Math.min(100, percent)) : 0
 
   return (
     <div
@@ -43,8 +52,22 @@ export function ImportProgressDialog({
                 {filename}
               </p>
             ) : null}
-            <div className="mt-1 h-1 w-full overflow-hidden rounded-sm bg-[rgba(51,65,85,0.3)]">
-              <div className="h-full w-1/3 rounded-sm bg-lib-accent shadow-[0_0_8px_rgba(245,158,11,0.45)] animate-import-indeterminate" />
+            <div
+              className="mt-1 h-1 w-full overflow-hidden rounded-sm bg-[rgba(51,65,85,0.3)]"
+              role="progressbar"
+              aria-label={status}
+              {...(determinate
+                ? { 'aria-valuenow': clamped, 'aria-valuemin': 0, 'aria-valuemax': 100 }
+                : {})}
+            >
+              {determinate ? (
+                <div
+                  className="h-full rounded-sm bg-lib-accent shadow-[0_0_8px_rgba(245,158,11,0.45)] transition-[width] duration-150 ease-out"
+                  style={{ width: `${clamped}%` }}
+                />
+              ) : (
+                <div className="h-full w-1/3 rounded-sm bg-lib-accent shadow-[0_0_8px_rgba(245,158,11,0.45)] animate-import-indeterminate" />
+              )}
             </div>
           </div>
         </div>

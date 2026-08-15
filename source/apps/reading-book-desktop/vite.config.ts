@@ -4,6 +4,19 @@ import tailwindcss from '@tailwindcss/vite'
 import electron from 'vite-plugin-electron/simple'
 import react from '@vitejs/plugin-react'
 
+/**
+ * VS Code (và Claude Code chạy trong nó) là app Electron, nên extension host đặt sẵn
+ * `ELECTRON_RUN_AS_NODE=1` cho mọi tiến trình con. `vite-plugin-electron` spawn Electron
+ * bằng `spawn(electronPath, argv, { stdio: 'inherit' })` — không truyền `env`, nên biến này
+ * rơi thẳng xuống app: Electron khởi động như node thuần, `require('electron')` chỉ trả về
+ * chuỗi đường dẫn và KHÔNG có cửa sổ nào mở ra.
+ *
+ * Xoá ở đây là điểm sớm nhất mà repo kiểm soát được: tiến trình Vite sạch thì mọi tiến
+ * trình con nó spawn cũng sạch. Không ảnh hưởng gì khi chạy từ terminal thường (biến vốn
+ * không tồn tại).
+ */
+delete process.env.ELECTRON_RUN_AS_NODE
+
 // https://vitejs.dev/config/
 export default defineConfig({
   resolve: {

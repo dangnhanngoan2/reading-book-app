@@ -24,6 +24,8 @@ export const LibraryChannels = {
 export const ImportChannels = {
   fromFile: 'import:fromFile',
   fromUrl: 'import:fromUrl',
+  /** Main → renderer: tiến trình import (một chiều, gửi về đúng cửa sổ gọi). */
+  progress: 'import:progress',
 } as const
 
 export const OverlayChannels = {

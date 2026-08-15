@@ -14,7 +14,12 @@
     "spike:epub:eval": "node spikes/epub-engine/build-fixture.mjs && node spikes/epub-engine/run-node-evals.mjs",
     "spike:overlay:cfi": "node --experimental-strip-types spikes/highlight-overlay/run-cfi-range.mjs",
     "spike:session:roundtrip": "node spikes/session-store/run-roundtrip.mjs",
-    "spike:theme:contrast": "node spikes/theme-presets/run-contrast.mjs"
+    "spike:theme:contrast": "node spikes/theme-presets/run-contrast.mjs",
+    "spike:perf:fixtures": "node spikes/perf-import/make-fixtures.mjs",
+    "spike:perf:import": "node --experimental-strip-types spikes/perf-import/run-import-bench.mjs",
+    "spike:perf:open": "node --expose-gc spikes/perf-import/run-open-bench.mjs",
+    "spike:perf:library": "node spikes/perf-library/run-library-bench.mjs",
+    "spike:perf:library:electron": "node spikes/perf-library/run-electron-bench.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",
