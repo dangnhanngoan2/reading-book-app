@@ -1,0 +1,14 @@
+# Team / enterprise overrides for _bmad/config.toml.
+# Committed to the repo — applies to every developer on the project.
+# Tables deep-merge over base config; keyed entries merge by key.
+# Example: override an agent descriptor, or add a new agent.
+#
+# [agents.bmad-agent-pm]
+# description = "Prefers short, bulleted PRDs over narrative drafts."
+
+# Reading Book App — pinned ở lớp team (committed) để không mất khi chạy lại
+# installer, vì _bmad/config.toml và _bmad/config.user.toml là installer-managed.
+[core]
+project_name = "Reading Book App"
+communication_language = "Vietnamese"
+document_output_language = "Vietnamese"

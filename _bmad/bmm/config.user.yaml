@@ -1,0 +1,11 @@
+# BMM Module — personal overrides, layered over config.yaml.
+# NOT written by the installer, so this survives `bmad install` while the
+# matching lines in config.yaml do not.
+#
+# Read by the 11 skills whose activation says "config.yaml (+ config.user.yaml
+# if present)": prd, architecture, spec, ux, product-brief, prfaq, brainstorming,
+# forge-idea, and the create-prd / edit-prd / validate-prd / create-architecture
+# deprecation shims.
+
+communication_language: Vietnamese
+document_output_language: Vietnamese
