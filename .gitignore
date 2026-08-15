@@ -141,3 +141,10 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Claude Code — local settings & runtime state (per-máy, không portable)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# BMAD — override cá nhân (lớp team nằm ở _bmad/custom/config.toml, vẫn commit)
+_bmad/custom/*.user.toml
