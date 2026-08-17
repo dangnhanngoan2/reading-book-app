@@ -380,6 +380,15 @@
       padding: 4px 0;
     }
 
+    /*
+      Cập nhật 2026-08-16 — ĐÃ BỎ vòng xoay khỏi dialog tiến trình import.
+      Lý do: chạy cùng lúc với thanh tiến trình thì thành HAI hoạt ảnh một lúc, người
+      dùng thử nghiệm đọc ra "hai cái loading". Vòng xoay không mang thông tin gì mà
+      thanh chưa nói, nên bỏ nó, giữ thanh — thanh chở được cả tiến độ thật (byte) lẫn
+      trạng thái "đang làm, chưa biết bao lâu" (chế độ vô định).
+      Quy tắc rút ra: mỗi thời điểm chỉ MỘT chỉ báo động trong một dialog.
+      Class vẫn giữ lại vì các mockup khác còn dùng.
+    */
     .spinner-ring {
       width: 36px;
       height: 36px;
@@ -397,10 +406,35 @@
       gap: 6px;
     }
 
+    /*
+      Cập nhật 2026-08-16: hàng trạng thái thành 2 cột — nhãn pha bên trái, số phần
+      trăm bên phải. Lý do lệch mockup cũ: người dùng thử nghiệm không phân biệt được
+      thanh xác định với thanh vô định (cả hai đều là vệt accent chạy), nên không biết
+      import còn bao lâu. Con số chỉ hiện khi đã biết tổng số byte; pha chưa biết tổng
+      (ví dụ đang tải URL) vẫn để trống, không hiện "0%" gây hiểu nhầm là bị treo.
+    */
+    .progress-status-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
     .progress-status {
       font-size: 14px;
       font-weight: 600;
       color: var(--text-strong);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-percent {
+      flex-shrink: 0;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums; /* không giật ngang khi đổi chữ số */
+      color: var(--faint);
     }
 
     .progress-filename {
@@ -559,9 +593,12 @@
     <div class="dialog">
       <div class="dialog-body" style="padding: 24px;">
         <div class="progress-content">
-          <div class="spinner-ring"></div>
+          <!-- Vòng xoay đã bỏ khỏi dialog này — xem chú thích ở `.spinner-ring`. -->
           <div class="progress-details">
-            <div class="progress-status" id="progressStatus">Importing...</div>
+            <div class="progress-status-row">
+              <div class="progress-status" id="progressStatus">Copying...</div>
+              <div class="progress-percent" id="progressPercent">42%</div>
+            </div>
             <div class="progress-filename" id="progressFilename">nature-of-design.epub</div>
             <div class="progress-bar-container">
               <div class="progress-bar-fill" id="progressBarFill"></div>
@@ -656,15 +693,19 @@
         return;
       }
 
-      // Hiện tiến trình Import
+      // Hiện tiến trình Import — LƯU Ý: chỉ mở SAU khi đã chọn xong file.
+      // Mở trước lúc bung hộp chọn file thì người dùng phải nhìn thanh vô định chạy
+      // suốt lúc duyệt thư mục, và nó vẫn chạy cả khi họ bấm huỷ.
       document.getElementById('progressFilename').textContent = file.name;
-      document.getElementById('progressStatus').textContent = "Importing local file...";
+      document.getElementById('progressStatus').textContent = "Copying...";
       openDialog('progressOverlay');
 
       let progress = 0;
       const interval = setInterval(() => {
         progress += 15;
-        document.getElementById('progressBarFill').style.width = Math.min(progress, 100) + '%';
+        const shown = Math.min(progress, 100);
+        document.getElementById('progressPercent').textContent = shown + '%';
+        document.getElementById('progressBarFill').style.width = shown + '%';
         if (progress >= 100) {
           clearInterval(interval);
           setTimeout(() => {
@@ -699,12 +740,16 @@
       const filename = url.substring(url.lastIndexOf('/') + 1) || 'downloaded-document.epub';
       document.getElementById('progressFilename').textContent = filename;
       document.getElementById('progressStatus').textContent = "Downloading to sandbox...";
+      // Ở app thật, pha tải URL chưa biết tổng số byte nên KHÔNG hiện số phần trăm —
+      // thanh lùi về vô định. Mockup mô phỏng đơn giản hoá (xem PERF-URLPROG1).
       openDialog('progressOverlay');
 
       let progress = 0;
       const interval = setInterval(() => {
         progress += 8;
-        document.getElementById('progressBarFill').style.width = Math.min(progress, 100) + '%';
+        const shown = Math.min(progress, 100);
+        document.getElementById('progressPercent').textContent = shown + '%';
+        document.getElementById('progressBarFill').style.width = shown + '%';
         if (progress >= 100) {
           clearInterval(interval);
           setTimeout(() => {

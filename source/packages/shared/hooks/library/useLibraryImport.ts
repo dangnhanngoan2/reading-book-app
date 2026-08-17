@@ -23,7 +23,23 @@ const PHASE_STATUS: Record<ImportProgressPhase, string> = {
   done: 'Finishing…',
 }
 
-function percentOf(bytesDone: number, bytesTotal: number): number | undefined {
+/**
+ * Chỉ hai pha này có tiến độ theo byte thật. Các pha sau (`dedup`/`metadata`/`persist`)
+ * main báo `bytesDone = bytesTotal` để đánh dấu phần byte đã xong, nên nếu tính phần
+ * trăm cho chúng thì thanh đứng im ở 100% trong khi máy vẫn đang làm — trông như treo.
+ * Để `undefined` cho chúng lùi về thanh vô định: vẫn có chuyển động, không hứa sai.
+ */
+const BYTE_PHASES: ReadonlySet<ImportProgressPhase> = new Set<ImportProgressPhase>([
+  'download',
+  'copy',
+])
+
+function percentOf(
+  phase: ImportProgressPhase,
+  bytesDone: number,
+  bytesTotal: number,
+): number | undefined {
+  if (!BYTE_PHASES.has(phase)) return undefined
   if (bytesTotal <= 0) return undefined
   return Math.max(0, Math.min(100, Math.round((bytesDone / bytesTotal) * 100)))
 }
@@ -105,15 +121,27 @@ export function useLibraryImport({
       setProgress({
         status: PHASE_STATUS[update.phase],
         filename: update.fileName || undefined,
-        percent: percentOf(update.bytesDone, update.bytesTotal),
+        percent: percentOf(update.phase, update.bytesDone, update.bytesTotal),
       })
     })
   }, [subscribe])
 
-  function beginImport(initial: ProgressState) {
+  /**
+   * `deferUntilFirstEvent`: đánh dấu đang import nhưng **chưa** dựng overlay, chờ sự
+   * kiện progress đầu tiên. Dùng cho luồng chọn file: nền tảng mở hộp chọn file trước,
+   * nếu dựng overlay ngay thì người dùng phải nhìn thanh tiến trình vô định chạy suốt
+   * lúc đang duyệt thư mục — và nó vẫn chạy kể cả khi họ bấm huỷ.
+   *
+   * An toàn vì main phát sự kiện pha đầu ngay khi hộp chọn file đóng, trước cả khi
+   * chạm vào đĩa. Nền tảng nào chưa có kênh progress thì vẫn dựng overlay ngay.
+   */
+  function beginImport(
+    initial: ProgressState,
+    options: { deferUntilFirstEvent?: boolean } = {},
+  ) {
     importingRef.current = true
     activeImportIdRef.current = null
-    setProgress(initial)
+    setProgress(options.deferUntilFirstEvent && subscribe ? null : initial)
   }
 
   function endImport() {
@@ -127,7 +155,7 @@ export function useLibraryImport({
   }
 
   async function handleFromDevice() {
-    beginImport({ status: 'Importing…' })
+    beginImport({ status: 'Importing…' }, { deferUntilFirstEvent: true })
     try {
       const result = await client.fromFile()
       if (result.ok && result.bookId) {

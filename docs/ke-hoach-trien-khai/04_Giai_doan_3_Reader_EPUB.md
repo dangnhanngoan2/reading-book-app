@@ -109,7 +109,7 @@ Nguồn map: [11_Backlog_tu_note_san_pham.md](./11_Backlog_tu_note_san_pham.md).
 | ID          | Nợ                                                       | Trả ở                             |
 | ----------- | -------------------------------------------------------- | --------------------------------- |
 | —           | ~~Fake body EPUB~~; TOC / Note·Comment·Bookmark list     | **T3.3 đạt** (body); TOC **T3.7** / **G5** |
-| —           | Format không EPUB vẫn fake đến G6                        | **G6**                            |
+| —           | ~~Format không EPUB vẫn **fake** đến G6~~ — **đổi 2026-08-16**: không hiện nội dung giả nữa. Bề mặt `ReadingCanvas` + `FAKE_CHAPTERS` gate sau cờ `demoReadingCanvasEnabled` (mặc định **tắt**); mở sách không phải EPUB nay ra màn `ReaderOpenStatus status="unsupported"` nói rõ file vẫn an toàn trong thư viện, chỉ chưa hiển thị được. Lý do: người dùng thử nghiệm mở PDF vừa nhập lại thấy sách demo nên tưởng app mở nhầm sách cũ / hỏng dữ liệu. Xem `UX-FAKESURFACE1` trong [11_Backlog](./11_Backlog_tu_note_san_pham.md). | Renderer thật vẫn **G6** |
 | —           | Progress persist                                         | **G4**                            |
 | —           | Highlight / note / comment / bookmark thật               | **G5**                            |
 | —           | Reading Settings đầy đủ + persist                        | **G4**                            |

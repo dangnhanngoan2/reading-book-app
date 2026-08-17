@@ -2,7 +2,7 @@
  * Map reader bookmarks ↔ Location JSON for OverlayStore (T5.5 / FR-11).
  */
 
-import { Location, TextOffsetLocation } from '@reading-book/domain'
+import { Location, PageRectLocation, TextOffsetLocation } from '@reading-book/domain'
 import type { ReaderBookmark } from './reader-session.js'
 
 const FAKE_CHAPTER_RE = /^fake:(\d+)/
@@ -81,9 +81,17 @@ export function resolveCurrentReaderBookmarkLocation(options: {
   isEpubSurface: boolean
   chapterIndex: number
   epubLocation?: Location | null
+  /** Trang đang đọc khi bề mặt là PDF (1-based). */
+  pdfPage?: number
 }): Location | undefined {
   if (options.isEpubSurface) {
     return options.epubLocation ?? undefined
+  }
+  // PDF đánh dấu theo TRANG. Không kèm rect: bookmark là "chỗ này", không phải một
+  // vùng chữ cụ thể — kèm rect vào thì `equals` sẽ không khớp lần mở sau và nút
+  // đánh dấu hoá ra bật/tắt sai.
+  if (options.pdfPage !== undefined && options.pdfPage >= 1) {
+    return new PageRectLocation(Math.floor(options.pdfPage))
   }
   return new TextOffsetLocation(0, `fake:${Math.max(0, options.chapterIndex)}`)
 }

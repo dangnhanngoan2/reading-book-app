@@ -7,6 +7,7 @@ import {
 } from 'react'
 import type { AnnotateTool } from '@reading-book/shared/models'
 import type { EpubRendererApi } from '../../../../reader/renderers/epub'
+import type { PdfRendererApi } from '../../../../reader/renderers/pdf'
 import {
   blurReaderSidebarFocus,
   clearStuckChromeHover,
@@ -49,6 +50,8 @@ type UseReaderChromeUiOptions = {
   escapeUiRef: MutableRefObject<ReaderChromeEscapeUi>
   readerSearchQuery: string
   readerSearchRequestId: number
+  /** API của `PdfRenderer`; null khi bề mặt không phải PDF. */
+  pdfApiRef: RefObject<PdfRendererApi | null>
 }
 
 export function useReaderChromeUi({
@@ -59,6 +62,7 @@ export function useReaderChromeUi({
   escapeUiRef,
   readerSearchQuery,
   readerSearchRequestId,
+  pdfApiRef,
 }: UseReaderChromeUiOptions) {
   const [chromeHidden, setChromeHidden] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -95,8 +99,36 @@ export function useReaderChromeUi({
       setToast('Type something to search in this book.')
       return
     }
-    setToast(`Search “${q}” — coming soon.`)
-  }, [readerSearchRequestId, readerSearchQuery])
+
+    // PDF đã có lớp text nên tìm được thật. EPUB vẫn là stub (TOOL-SEARCH1).
+    const pdf = pdfApiRef.current
+    if (!pdf) {
+      setToast(`Search “${q}” — coming soon.`)
+      return
+    }
+
+    let cancelled = false
+    setToast(`Searching “${q}”…`)
+    void pdf
+      .find(q)
+      .then((result) => {
+        if (cancelled) return
+        if (result.total === 0) {
+          setToast(`No match for “${q}”.`)
+          return
+        }
+        const times = result.total === 1 ? 'match' : 'matches'
+        setToast(`${result.total} ${times} — first on page ${result.firstPage}.`)
+      })
+      .catch(() => {
+        if (!cancelled) setToast('Could not search this book.')
+      })
+
+    // Gõ truy vấn mới giữa chừng thì bỏ kết quả cũ, tránh nó ghi đè kết quả mới.
+    return () => {
+      cancelled = true
+    }
+  }, [pdfApiRef, readerSearchRequestId, readerSearchQuery])
 
   useEffect(() => {
     if (!toast) return

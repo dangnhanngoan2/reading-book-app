@@ -18,6 +18,11 @@ export const LibraryChannels = {
   openBookContent: 'library:openBookContent',
   /** Mark book as in-progress → Library Reading shelf. */
   markAsReading: 'library:markAsReading',
+  /**
+   * Điền `books.page_count` khi renderer mở tài liệu và biết được tổng số trang.
+   * Cần vì importer chạy ở main không mở nổi PDF (engine nằm ở renderer).
+   */
+  setPageCount: 'library:setPageCount',
   deleteBook: 'library:deleteBook',
 } as const
 

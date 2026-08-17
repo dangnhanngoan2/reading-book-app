@@ -5,5 +5,7 @@ export const libraryApi = {
   getBook: (id: string) => window.api.library.getBook(id),
   openBookContent: (id: string) => window.api.library.openBookContent(id),
   markAsReading: (id: string) => window.api.library.markAsReading(id),
+  setPageCount: (id: string, pageCount: number) =>
+    window.api.library.setPageCount(id, pageCount),
   deleteBook: (id: string) => window.api.library.deleteBook(id),
 }

@@ -78,6 +78,34 @@ metadata | persist | done`. Throttle 80ms hoặc 1% tổng byte; đổi pha và 
 định khi chưa biết tổng. Sự kiện đầu tiên phát **ngay khi dialog chọn file đóng lại**, trước khi
 chạm đĩa. Vẫn đúng NFR-02: dialog chỉ ở màn Library, không chen vào vùng đang đọc.
 
+**Sửa sau khi kiểm tay (2026-08-16).** Hai điểm lộ ra khi chạy thật:
+
+1. *Overlay bật trước hộp chọn file.* `handleFromDevice` gọi `beginImport()` rồi mới `await
+   client.fromFile()`, mà chính main mới là bên mở hộp chọn file — nên người dùng phải nhìn thanh
+   tiến trình **vô định** chạy suốt lúc duyệt thư mục, và nó vẫn chạy cả khi họ bấm huỷ. Mockup
+   [`import.html`](../mockups/import.html) vốn đã đúng (chỉ mở overlay **sau khi** chọn xong file)
+   — code lệch khỏi mockup. Sửa: `beginImport(..., { deferUntilFirstEvent: true })` chỉ đánh dấu
+   đang import, để sự kiện progress đầu tiên dựng overlay. Nền tảng không có kênh progress
+   (mobile G8) vẫn dựng ngay như cũ.
+2. *Không phân biệt được xác định với vô định.* Cả hai đều là vệt accent chạy nên không biết còn
+   bao lâu. Thêm số phần trăm ở đầu phải hàng trạng thái, `tabular-nums` để không giật ngang.
+   Chỉ hiện khi đã biết tổng byte — pha chưa biết tổng để trống, **không** hiện `0%` (dễ hiểu
+   nhầm là treo). Mockup đã cập nhật kèm lý do lệch.
+3. *Hai hoạt ảnh cùng lúc.* Dialog có cả vòng xoay lẫn thanh chạy; người dùng đọc ra "hai cái
+   loading" và không hiểu cái nào nói gì. **Bỏ vòng xoay**, giữ thanh — thanh chở được cả tiến độ
+   thật lẫn trạng thái "đang làm, chưa biết bao lâu", còn vòng xoay không thêm thông tin nào.
+   Quy tắc rút ra cho các dialog sau: mỗi thời điểm chỉ **một** chỉ báo động.
+
+   Kéo theo: các pha sau khi copy xong (`dedup`/`metadata`/`persist`) được main báo
+   `bytesDone = bytesTotal`, nếu vẫn tính phần trăm thì thanh đứng im ở 100% trong lúc máy còn
+   đang làm — trước đây vòng xoay che được, giờ thì trông như treo. Nên renderer chỉ tính phần
+   trăm cho hai pha có byte thật (`download`, `copy`); các pha còn lại lùi về thanh vô định để
+   vẫn có chuyển động mà không hứa sai. Không đổi payload IPC, chỉ đổi cách renderer diễn giải.
+
+Hệ quả cần biết: overlay giờ chỉ sống đúng khoảng thời gian làm việc thật, mà việc đó rất nhanh
+(50MB ≈ 130ms, 200MB ≈ 306ms) nên với file nhỏ nó chỉ loé qua. Nếu thấy chớp khó chịu thì hoãn
+hiện overlay ~150–200ms — chưa làm, ghi nợ **PERF-FLASH1**.
+
 **Đọc nội dung sách bớt một bản copy.** `openBookContent` cấp phát sẵn `ArrayBuffer` theo
 `stat.size` và đọc thẳng vào, thay cho `readFile` + copy sang buffer mới.
 Đỉnh RAM: **2.00× → 1.00×** kích thước file. Ràng buộc bảo mật không đổi — vẫn qua

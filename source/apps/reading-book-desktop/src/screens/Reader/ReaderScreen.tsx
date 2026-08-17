@@ -1,4 +1,4 @@
-import { useMemo, useRef, type CSSProperties } from 'react'
+import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useParams } from 'react-router-dom'
 import {
   fontFamilyCss,
@@ -15,11 +15,21 @@ import {
   useReaderChromeMenu,
 } from '../../chrome'
 import { ReaderShell } from '../../reader'
+import { libraryApi } from '../../bridge'
 import {
   EpubRenderer,
   type EpubNavState,
   type EpubRendererApi,
+  type EpubTocItem,
 } from '../../reader/renderers/epub'
+import {
+  PdfRenderer,
+  pdfOutlineToTocItems,
+  pdfTocHrefPage,
+  type PdfNavState,
+  type PdfOutlineItem,
+  type PdfRendererApi,
+} from '../../reader/renderers/pdf'
 import {
   AaSettingsPanel,
   BookInfoDialog,
@@ -40,6 +50,7 @@ import {
   TrashConfirmDialog,
   useSidebarPanelResize,
 } from './components'
+import { features } from '@reading-book/config'
 import {
   FAKE_CHAPTERS,
   FAKE_SIGNATURES,
@@ -69,9 +80,13 @@ export function ReaderScreen() {
   globalPrefsRef.current = globalPrefs
 
   const epubApiRef = useRef<EpubRendererApi | null>(null)
+  const pdfApiRef = useRef<PdfRendererApi | null>(null)
+  const [pdfNav, setPdfNav] = useState<PdfNavState | null>(null)
   const clearHighlightHandlesRef = useRef<() => void>(() => {})
   const goChapterRef = useRef<(index: number) => void>(() => {})
   const goToPageRef = useRef<(page: number) => void>(() => {})
+  const pdfGoToPageRef = useRef<(page: number) => void>(() => {})
+  const pdfPageRef = useRef<number | undefined>(undefined)
   const epubNavRef = useRef<EpubNavState | null>(null)
   const chapterTitleRef = useRef('')
   const bookmarkChapterIndexRef = useRef(0)
@@ -99,6 +114,7 @@ export function ReaderScreen() {
     escapeUiRef,
     readerSearchQuery,
     readerSearchRequestId,
+    pdfApiRef,
   })
   const sidebarResize = useSidebarPanelResize('left')
   const rightSidebarResize = useSidebarPanelResize('right')
@@ -116,6 +132,8 @@ export function ReaderScreen() {
     setToast: chrome.setToast,
     goChapterRef,
     goToPageRef,
+    pdfGoToPageRef,
+    pdfPageRef,
     clearHighlightHandlesRef,
   })
 
@@ -143,6 +161,7 @@ export function ReaderScreen() {
   const session = useReaderSessionBridge({
     bookId,
     epubApiRef,
+    pdfApiRef,
     prefsRef: book.prefsRef,
     prefsDirtyRef: book.prefsDirtyRef,
     clearHighlightHandlesRef,
@@ -156,8 +175,10 @@ export function ReaderScreen() {
     bookBytes: book.bookBytes,
     bookFormat: book.bookFormat,
     isEpubSurface: book.isEpubSurface,
+    isPdfSurface: book.isPdfSurface,
     pageMode: book.prefs.pageMode,
     epubApiRef,
+    pdfApiRef,
     closeFloating: chrome.closeFloating,
     setSelectionMenu: annotations.setSelectionMenu,
     clearHighlightHandles: annotations.clearHighlightHandles,
@@ -167,6 +188,7 @@ export function ReaderScreen() {
 
   goChapterRef.current = nav.goChapter
   goToPageRef.current = nav.goToPageFromLayout
+  pdfGoToPageRef.current = (page: number) => pdfApiRef.current?.goToPage(page)
   epubNavRef.current = nav.epubNav
   isEpubSurfaceRef.current = book.isEpubSurface
   bookFormatRef.current = book.bookFormat
@@ -176,15 +198,64 @@ export function ReaderScreen() {
     activeToolRef: annotations.activeToolRef,
   })
 
+  const isPdfSurface = book.isPdfSurface
+  pdfPageRef.current = isPdfSurface ? pdfNav?.pageCurrent : undefined
+
+  const [pdfOutline, setPdfOutline] = useState<readonly PdfOutlineItem[]>([])
+  const pdfTocItems = useMemo(() => pdfOutlineToTocItems(pdfOutline), [pdfOutline])
+
+  /** Danh sách highlight dùng chung cho mọi bề mặt — lọc ra phần của PDF để tô. */
+  const pdfHighlights = useMemo(
+    () =>
+      annotations.highlights.filter(
+        (h): h is Extract<ReaderHighlight, { source: 'pdf' }> => h.source === 'pdf',
+      ),
+    [annotations.highlights],
+  )
+
+  /**
+   * Mục lục: EPUB đi đường cũ, PDF nhảy theo số trang gói trong `href` giả.
+   * Chung một prop nên `TocSidebar` không phải biết mình đang phục vụ engine nào.
+   */
+  const handleSelectTocItem = useCallback(
+    (item: EpubTocItem) => {
+      const page = pdfTocHrefPage(item.href)
+      if (page !== undefined) {
+        pdfApiRef.current?.goToPage(page)
+        return
+      }
+      nav.handleSelectTocItem(item)
+    },
+    [nav],
+  )
+
+  /**
+   * Điền `books.page_count` từ số trang renderer đếm được.
+   *
+   * Importer chạy ở main và không mở nổi PDF (engine nằm ở renderer), nên đây là
+   * lúc sớm nhất biết được con số thật. Main tự bỏ qua khi giá trị không đổi.
+   */
+  const handlePdfPageCount = useCallback(
+    (total: number) => {
+      if (!bookId) return
+      void libraryApi.setPageCount(bookId, total).catch(() => {})
+    },
+    [bookId],
+  )
+
   const chapter = FAKE_CHAPTERS[nav.chapterIndex] ?? FAKE_CHAPTERS[0]
   chapterTitleRef.current = chapter.title ?? ''
   const chapterLabel = chapter.title
   const pageCurrent = book.isEpubSurface
     ? (nav.epubNav?.pageCurrent ?? 0)
-    : nav.chapterIndex + 1
+    : isPdfSurface
+      ? (pdfNav?.pageCurrent ?? 0)
+      : nav.chapterIndex + 1
   const pageTotal = book.isEpubSurface
     ? (nav.epubNav?.pageTotal ?? 0)
-    : FAKE_CHAPTERS.length
+    : isPdfSurface
+      ? (pdfNav?.pageTotal ?? 0)
+      : FAKE_CHAPTERS.length
   const pagePreviewsEnabled =
     chrome.sidebarOpen && chrome.sidebarTab === 'layout'
   const { previews: pagePreviews, requestPreview: requestPagePreview } =
@@ -197,10 +268,15 @@ export function ReaderScreen() {
       epubApiRef,
     })
   const effectiveMargin = book.prefs.marginEnabled ? book.prefs.margin : 'off'
-  /** Chapter key for bookmark ribbon — EPUB spine, else fake chapter index. */
+  /**
+   * Chapter key for bookmark ribbon — EPUB spine, PDF page-1 (cùng quy ước với
+   * highlight PDF), else fake chapter index.
+   */
   const bookmarkChapterIndex = book.isEpubSurface
     ? (nav.epubNav?.spineIndex ?? 0)
-    : nav.chapterIndex
+    : isPdfSurface
+      ? Math.max(0, (pdfNav?.pageCurrent ?? 1) - 1)
+      : nav.chapterIndex
   bookmarkChapterIndexRef.current = bookmarkChapterIndex
   const currentBookmarkLocation = useMemo(
     () =>
@@ -208,6 +284,10 @@ export function ReaderScreen() {
         isEpubSurface: book.isEpubSurface,
         chapterIndex: bookmarkChapterIndex,
         epubLocation: epubApiRef.current?.getCurrentLocation(),
+        // Phải khớp đúng thứ `toggleBookmark` dùng khi LƯU. Thiếu `pdfPage` ở đây
+        // là so `PageRectLocation` đã lưu với một `TextOffsetLocation` giả — không
+        // bao giờ khớp, nên nút đánh dấu trên PDF luôn hiện "chưa đánh dấu".
+        pdfPage: isPdfSurface ? pdfNav?.pageCurrent : undefined,
       }),
     // `epubApiRef.current` is not reactive — the nav deps below look unused to
     // the linter but are what force a recompute on page turn. Keep them.
@@ -215,6 +295,8 @@ export function ReaderScreen() {
     [
       book.isEpubSurface,
       bookmarkChapterIndex,
+      isPdfSurface,
+      pdfNav?.pageCurrent,
       nav.epubNav,
       nav.chapterIndex,
     ],
@@ -226,6 +308,17 @@ export function ReaderScreen() {
       )
     : false
   const isSigned = FAKE_SIGNATURES.length > 0
+
+  /**
+   * EPUB (G3) và PDF (T6.1) có renderer thật. Định dạng còn lại rơi vào bề mặt giả
+   * `ReadingCanvas` + `FAKE_CHAPTERS` — người dùng mở một cuốn vừa nhập lại thấy nội
+   * dung demo và tưởng app mở nhầm sách cũ. Nói thật thay vì hiện đồ giả; bề mặt giả
+   * chỉ còn dùng để dựng overlay khi bật cờ `demoReadingCanvasEnabled`.
+   */
+  const canRenderRealSurface =
+    (book.bookFormat === 'epub' && !!book.bookBytes) || isPdfSurface
+  const showUnsupportedFormat =
+    !canRenderRealSurface && !features.demoReadingCanvasEnabled
 
   escapeUiRef.current = {
     highlightEdit: annotations.highlightEdit,
@@ -371,14 +464,14 @@ export function ReaderScreen() {
             chapters={FAKE_CHAPTERS}
             chapterIndex={nav.chapterIndex}
             currentPlaceBookmarked={isCurrentPlaceBookmarked}
-            tocItems={book.isEpubSurface ? nav.epubToc : undefined}
+            tocItems={book.isEpubSurface ? nav.epubToc : isPdfSurface ? pdfTocItems : undefined}
             activeTocHref={book.isEpubSurface ? nav.epubNav?.href : undefined}
             bookmarks={annotations.bookmarks}
             highlights={annotations.highlights}
             typewriterNotes={annotations.typewriterNotes}
             onClose={() => chrome.setSidebarOpen(false)}
             onSelectChapter={nav.goChapter}
-            onSelectTocItem={nav.handleSelectTocItem}
+            onSelectTocItem={handleSelectTocItem}
             onJumpBookmark={annotations.jumpToBookmark}
             onDeleteBookmark={annotations.deleteBookmarkById}
             onAddBookmark={() => {
@@ -535,7 +628,8 @@ export function ReaderScreen() {
     >
       {book.contentStatus === 'loading' ||
       book.contentStatus === 'idle' ||
-      book.isEpubSessionLoading ? (
+      book.isEpubSessionLoading ||
+      book.isPdfSessionLoading ? (
         <ReaderOpenStatus
           status={book.contentStatus === 'ready' ? 'loading' : book.contentStatus}
           onRetry={book.retryOpen}
@@ -547,6 +641,36 @@ export function ReaderScreen() {
         <ReaderOpenStatus
           status="error"
           message={book.openErrorMessage}
+          onRetry={book.retryOpen}
+          onBack={() => {
+            void session.leaveToLibrary()
+          }}
+        />
+      ) : isPdfSurface && book.bookBytes ? (
+        /*
+          Đặt NGOÀI `ReaderZoomViewport`: viewport đó phóng bằng CSS `transform`, mà
+          canvas phóng kiểu ấy sẽ mờ. `PdfRenderer` nhận thẳng hệ số zoom rồi vẽ lại
+          ở scale mới nên chữ nét ở mọi mức phóng.
+        */
+        <PdfRenderer
+          key={bookId}
+          data={book.bookBytes}
+          zoom={zoom.viewZoom}
+          initialPage={book.resumePdfPage}
+          highlights={pdfHighlights}
+          onNavState={setPdfNav}
+          onLocationChange={session.handlePdfLocationChange}
+          onCenterTap={chrome.handleCenterTap}
+          onTextSelected={annotations.handleTextSelected}
+          onSelectionContextMenu={annotations.openSelectionMenu}
+          onOutline={setPdfOutline}
+          onPageCount={handlePdfPageCount}
+          apiRef={pdfApiRef}
+        />
+      ) : showUnsupportedFormat ? (
+        <ReaderOpenStatus
+          status="unsupported"
+          format={book.bookFormat}
           onRetry={book.retryOpen}
           onBack={() => {
             void session.leaveToLibrary()

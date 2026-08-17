@@ -12,6 +12,7 @@ import type {
   EpubRendererApi,
   EpubTocItem,
 } from '../../../../reader/renderers/epub'
+import type { PdfRendererApi } from '../../../../reader/renderers/pdf'
 import { blurReaderSidebarFocus } from '../../../../reader/readerChromeInteraction'
 import { FAKE_CHAPTERS } from '../demo/fakeReaderContent'
 import type { SelectionMenuState } from './useReaderAnnotations'
@@ -40,8 +41,10 @@ type UseReaderNavigationOptions = {
   bookBytes: ArrayBuffer | null
   bookFormat: string | null
   isEpubSurface: boolean
+  isPdfSurface: boolean
   pageMode: PageMode
   epubApiRef: MutableRefObject<EpubRendererApi | null>
+  pdfApiRef: MutableRefObject<PdfRendererApi | null>
   closeFloating: () => void
   setSelectionMenu: Dispatch<SetStateAction<SelectionMenuState | null>>
   clearHighlightHandles: () => void
@@ -55,8 +58,10 @@ export function useReaderNavigation({
   bookBytes,
   bookFormat,
   isEpubSurface,
+  isPdfSurface,
   pageMode,
   epubApiRef,
+  pdfApiRef,
   closeFloating,
   setSelectionMenu,
   clearHighlightHandles,
@@ -96,6 +101,17 @@ export function useReaderNavigation({
       return
     }
 
+    // PDF đánh số trang thật; footer đang hiện chính con số đó, nên nút lật phải
+    // đi vào renderer chứ không đi vào chỉ số chương của bề mặt giả.
+    if (isPdfSurface) {
+      const api = pdfApiRef.current
+      if (!api) return
+      if (forward) api.nextPage()
+      else api.previousPage()
+      clearTransientNavUi()
+      return
+    }
+
     setChapterIndex((index) =>
       forward
         ? Math.min(index + 1, FAKE_CHAPTERS.length - 1)
@@ -113,6 +129,14 @@ export function useReaderNavigation({
       return
     }
 
+    if (isPdfSurface) {
+      const api = pdfApiRef.current
+      if (!api) return
+      api.goToPage(page)
+      clearTransientNavUi()
+      return
+    }
+
     goChapter(page - 1)
   }
 
@@ -123,6 +147,10 @@ export function useReaderNavigation({
         const api = epubApiRef.current
         if (!api) return
         void api.goToSpineIndex(page - 1)
+      } else if (isPdfSurface) {
+        const api = pdfApiRef.current
+        if (!api) return
+        api.goToPage(page)
       } else {
         setChapterIndex(
           Math.min(Math.max(page - 1, 0), FAKE_CHAPTERS.length - 1),
@@ -134,7 +162,7 @@ export function useReaderNavigation({
     // itself is re-created every render — adding it would churn this callback's
     // identity on every render of the Reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clearHighlightHandles, isEpubSurface, setSelectionMenu],
+    [clearHighlightHandles, isEpubSurface, isPdfSurface, setSelectionMenu],
   )
 
   function handleSelectTocItem(item: EpubTocItem) {
@@ -217,6 +245,18 @@ export function useReaderNavigation({
         return
       }
 
+      if (isPdfSurface) {
+        const api = pdfApiRef.current
+        // Cùng lý do như EPUB: renderer chưa mở xong thì đừng nuốt phím.
+        if (!api) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (forward) api.nextPage()
+        else api.previousPage()
+        clearTransientNavUi()
+        return
+      }
+
       e.preventDefault()
       e.stopPropagation()
       setChapterIndex((i) => {
@@ -272,6 +312,7 @@ export function useReaderNavigation({
     contentStatus,
     hasHighlightEdit,
     isEpubSurface,
+    isPdfSurface,
     pageMode,
     setSelectionMenu,
   ])

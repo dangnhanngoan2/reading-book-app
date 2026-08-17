@@ -34,6 +34,10 @@ import {
 
   type FakeReaderHighlight,
 
+  type PdfFractionRect,
+
+  type PdfReaderHighlight,
+
   type ReaderAnnotationStatus,
 
   type ReaderHighlight,
@@ -114,6 +118,11 @@ export type HighlightAnnotationInput = {
 
 export function readerHighlightPageNumber(h: ReaderHighlight): number {
 
+  // PDF có số trang thật, không phải suy ra từ `chapterIndex`.
+
+  if (h.source === 'pdf') return Math.max(1, Math.floor(h.page))
+
+
   return Math.max(1, Math.floor(h.chapterIndex) + 1)
 
 }
@@ -160,6 +169,158 @@ export function chapterIndexFromAnnotationDto(
 
 
 
+/**
+
+ * Phong bì `locationData` cho highlight PDF.
+
+ *
+
+ * Không dùng `Highlight.packLocation` như EPUB vì cách đó chỉ gói được **hai** đầu
+
+ * `Location`, trong khi một vùng chọn PDF trải nhiều dòng = nhiều rect; gói hai đầu là
+
+ * mất các rect ở giữa. `AnnotationDto.locationData` vốn được đặc tả là "packed
+
+ * start|end Location, CFI, **hoặc JSON geometry**" nên dạng này hợp lệ.
+
+ *
+
+ * Toạ độ là **tỉ lệ 0..1 của khổ trang**, làm tròn 5 chữ số — đủ chính xác dưới một
+
+ * pixel ở khổ A4 phóng 400%, mà hàng DB không phình vì đuôi số thực.
+
+ */
+
+const PDF_HIGHLIGHT_KIND = 'pdf-highlight'
+
+const PDF_RECT_PRECISION = 1e5
+
+
+
+type PackedPdfRect = [x: number, y: number, width: number, height: number]
+
+
+
+type PdfHighlightLocationPlain = {
+
+  kind: typeof PDF_HIGHLIGHT_KIND
+
+  v: 1
+
+  page: number
+
+  rects: PackedPdfRect[]
+
+}
+
+
+
+function roundFraction(value: number): number {
+
+  return Math.round(value * PDF_RECT_PRECISION) / PDF_RECT_PRECISION
+
+}
+
+
+
+export function packPdfHighlightLocation(h: PdfReaderHighlight): string {
+
+  const plain: PdfHighlightLocationPlain = {
+
+    kind: PDF_HIGHLIGHT_KIND,
+
+    v: 1,
+
+    page: h.page,
+
+    rects: h.rects.map((r) => [
+
+      roundFraction(r.x),
+
+      roundFraction(r.y),
+
+      roundFraction(r.width),
+
+      roundFraction(r.height),
+
+    ]),
+
+  }
+
+  return JSON.stringify(plain)
+
+}
+
+
+
+function isPackedPdfRect(value: unknown): value is PackedPdfRect {
+
+  return (
+
+    Array.isArray(value) &&
+
+    value.length === 4 &&
+
+    value.every((n) => typeof n === 'number' && Number.isFinite(n))
+
+  )
+
+}
+
+
+
+/** `null` khi chuỗi không phải highlight PDF — caller sẽ thử các dạng còn lại. */
+
+export function unpackPdfHighlightLocation(
+
+  raw: string,
+
+): { page: number; rects: PdfFractionRect[] } | null {
+
+  if (!raw.includes(PDF_HIGHLIGHT_KIND)) return null
+
+  let parsed: unknown
+
+  try {
+
+    parsed = JSON.parse(raw)
+
+  } catch {
+
+    return null
+
+  }
+
+  if (typeof parsed !== 'object' || parsed === null) return null
+
+  const data = parsed as Partial<PdfHighlightLocationPlain>
+
+  if (data.kind !== PDF_HIGHLIGHT_KIND) return null
+
+  if (typeof data.page !== 'number' || !Number.isFinite(data.page) || data.page < 1) {
+
+    return null
+
+  }
+
+  if (!Array.isArray(data.rects)) return null
+
+
+
+  const rects = data.rects
+
+    .filter(isPackedPdfRect)
+
+    .map(([x, y, width, height]) => ({ x, y, width, height }))
+
+  if (rects.length === 0) return null
+
+  return { page: Math.floor(data.page), rects }
+
+}
+
+
+
 export function packReaderHighlightLocation(h: ReaderHighlight): string {
 
   if (h.source === 'epub') {
@@ -171,6 +332,12 @@ export function packReaderHighlightLocation(h: ReaderHighlight): string {
       new CfiLocation(h.locationEnd || h.locationStart || h.cfiRange),
 
     )
+
+  }
+
+  if (h.source === 'pdf') {
+
+    return packPdfHighlightLocation(h)
 
   }
 
@@ -259,6 +426,58 @@ export function annotationDtoToReaderHighlight(
   if (dto.type !== 'highlight') return null
 
   try {
+
+    // Thử dạng PDF trước: `Highlight.unpackLocation` không hiểu JSON geometry và sẽ
+
+    // ném, rơi vào nhánh catch trả `null` — highlight PDF sẽ biến mất khỏi danh sách.
+
+    const pdfLocation = unpackPdfHighlightLocation(dto.locationData)
+
+    if (pdfLocation) {
+
+      const style = dto.style ?? {}
+
+      const colorHex =
+
+        styleString(style, 'colorHex')?.toLowerCase() ?? DEFAULT_HIGHLIGHT_COLOR_HEX
+
+      const hl: PdfReaderHighlight = {
+
+        source: 'pdf',
+
+        id: dto.id,
+
+        page: pdfLocation.page,
+
+        rects: pdfLocation.rects,
+
+        selectedText: dto.content ?? '',
+
+        color: highlightColorFromHex(colorHex),
+
+        colorHex,
+
+        chapterIndex: Math.max(0, pdfLocation.page - 1),
+
+        status: readerStatus(dto.status),
+
+        isChecked: dto.isChecked,
+
+        createdAt: dto.createdAt,
+
+        updatedAt: dto.updatedAt,
+
+      }
+
+      const note = styleString(style, 'note')
+
+      if (note) hl.note = note
+
+      return hl
+
+    }
+
+
 
     const { start, end } = Highlight.unpackLocation(dto.locationData)
 

@@ -121,7 +121,35 @@ export type EpubPendingSelection = {
   chapterIndex: number
 }
 
-export type PendingSelection = FakePendingSelection | EpubPendingSelection
+/**
+ * Vùng chữ đã chọn trên PDF.
+ *
+ * Toạ độ lưu theo **tỉ lệ 0..1 của khổ trang**, không theo pixel: cùng một cuốn mở ở
+ * mức zoom khác hoặc cửa sổ khác kích thước vẫn tô đúng chỗ. Nhiều `rects` vì một
+ * vùng chọn trải qua nhiều dòng.
+ */
+export type PdfPendingSelection = {
+  source: 'pdf'
+  /** 1-based. */
+  page: number
+  rects: PdfFractionRect[]
+  selectedText: string
+  rect: HighlightHandleRect
+  /** Dùng chung vốn từ với các bề mặt khác: `page - 1`. */
+  chapterIndex: number
+}
+
+export type PdfFractionRect = {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type PendingSelection =
+  | FakePendingSelection
+  | EpubPendingSelection
+  | PdfPendingSelection
 
 /** Same vocabulary as the `annotations` table (see domain `AnnotationType`). */
 export type ReaderAnnotationType =
@@ -168,7 +196,30 @@ export type EpubReaderHighlight = {
   updatedAt: string
 }
 
-export type ReaderHighlight = FakeReaderHighlight | EpubReaderHighlight
+export type PdfReaderHighlight = {
+  source: 'pdf'
+  id: string
+  type?: 'highlight'
+  /** 1-based. */
+  page: number
+  /** Tỉ lệ 0..1 theo khổ trang — xem `PdfPendingSelection`. */
+  rects: PdfFractionRect[]
+  selectedText: string
+  color: HighlightColor
+  colorHex: string
+  note?: string
+  /** `page - 1`, để phần gom nhóm / sắp xếp dùng chung không phải rẽ nhánh. */
+  chapterIndex: number
+  status?: ReaderAnnotationStatus
+  isChecked?: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type ReaderHighlight =
+  | FakeReaderHighlight
+  | EpubReaderHighlight
+  | PdfReaderHighlight
 
 export type ReaderTypewriterNote = {
   id: string

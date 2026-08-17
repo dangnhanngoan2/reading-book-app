@@ -38,15 +38,25 @@ export function ImportProgressDialog({
         aria-label={status}
         className="w-full max-w-[420px] overflow-hidden rounded-xl border border-lib-border bg-lib-surface-strong shadow-[0_20px_48px_rgba(0,0,0,0.45)]"
       >
-        <div className="flex items-center gap-4 px-6 py-6">
-          <div
-            className="size-9 shrink-0 rounded-full border-[3px] border-lib-border-soft border-t-lib-accent animate-spin"
-            aria-hidden
-          />
+        {/*
+          Chỉ MỘT chỉ báo động tại một thời điểm. Trước đây có cả vòng xoay lẫn thanh
+          chạy — hai hoạt ảnh cùng lúc, và vòng xoay không mang thông tin gì mà thanh
+          chưa nói. Giữ lại thanh vì nó chở được cả tiến độ thật lẫn trạng thái
+          "đang làm, chưa biết bao lâu".
+        */}
+        <div className="flex items-center px-6 py-6">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <p className="m-0 text-sm font-semibold text-lib-text-strong">
-              {status}
-            </p>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="m-0 truncate text-sm font-semibold text-lib-text-strong">
+                {status}
+              </p>
+              {/* `tabular-nums` để con số không giật ngang khi đổi chữ số. */}
+              {determinate ? (
+                <span className="shrink-0 font-mono text-xs tabular-nums text-lib-faint">
+                  {clamped}%
+                </span>
+              ) : null}
+            </div>
             {filename ? (
               <p className="m-0 truncate font-mono text-[11px] text-lib-faint">
                 {filename}

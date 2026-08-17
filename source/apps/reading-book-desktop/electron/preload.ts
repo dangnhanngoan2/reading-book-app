@@ -31,6 +31,8 @@ const api: DesktopApi = {
     getBook: (id) => ipcRenderer.invoke(LibraryChannels.getBook, id),
     openBookContent: (id) => ipcRenderer.invoke(LibraryChannels.openBookContent, id),
     markAsReading: (id) => ipcRenderer.invoke(LibraryChannels.markAsReading, id),
+    setPageCount: (id, pageCount) =>
+      ipcRenderer.invoke(LibraryChannels.setPageCount, id, pageCount),
     deleteBook: (id) => ipcRenderer.invoke(LibraryChannels.deleteBook, id),
   },
   import: {

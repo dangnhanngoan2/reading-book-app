@@ -278,6 +278,8 @@ export interface DesktopApi {
     openBookContent(id: string): Promise<OpenBookContentResult>
     /** After user opens Reader — book appears on Reading shelf. */
     markAsReading(id: string): Promise<OkResult>
+    /** Điền tổng số trang do renderer đếm được (PDF). */
+    setPageCount(id: string, pageCount: number): Promise<OkResult>
     deleteBook(id: string): Promise<OkResult>
   }
   import: {

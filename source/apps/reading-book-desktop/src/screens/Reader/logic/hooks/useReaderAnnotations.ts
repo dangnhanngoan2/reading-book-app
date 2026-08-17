@@ -7,7 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
-import { CfiLocation, Location } from '@reading-book/domain'
+import { CfiLocation, Location, PageRectLocation } from '@reading-book/domain'
 import {
   HIGHLIGHT_COLOR_HEX,
   DEFAULT_DRAW_SETTINGS,
@@ -93,6 +93,10 @@ type UseReaderAnnotationsOptions = {
   setToast: Dispatch<SetStateAction<string | null>>
   goChapterRef: MutableRefObject<(index: number) => void>
   goToPageRef: MutableRefObject<(page: number) => void>
+  /** Nhảy tới trang trong PDF — do `PdfRenderer` cung cấp. */
+  pdfGoToPageRef: MutableRefObject<(page: number) => void>
+  /** Trang PDF đang đọc; `undefined` khi bề mặt không phải PDF. */
+  pdfPageRef: MutableRefObject<number | undefined>
   clearHighlightHandlesRef: MutableRefObject<() => void>
 }
 
@@ -109,6 +113,8 @@ export function useReaderAnnotations({
   setToast,
   goChapterRef,
   goToPageRef,
+  pdfGoToPageRef,
+  pdfPageRef,
   clearHighlightHandlesRef,
 }: UseReaderAnnotationsOptions) {
   const handleFlashTimerRef = useRef<number | null>(null)
@@ -479,6 +485,22 @@ export function useReaderAnnotations({
         createdAt: now,
         updatedAt: now,
       }
+    } else if (selection.source === 'pdf') {
+      created = {
+        source: 'pdf',
+        id: highlightId,
+        page: selection.page,
+        rects: selection.rects,
+        selectedText: selection.selectedText,
+        color,
+        colorHex: normalized,
+        chapterIndex: selection.chapterIndex,
+        note,
+        status: 'None',
+        isChecked: false,
+        createdAt: now,
+        updatedAt: now,
+      }
     } else {
       created = {
         source: 'fake',
@@ -634,6 +656,18 @@ export function useReaderAnnotations({
         if (outcome === 'not-found') setToast('Could not jump to highlight.')
         return
       }
+      if (h.source === 'pdf') {
+        // Trang chưa cuộn tới thì chưa được dựng (ảo hoá theo tầm nhìn), nên phải
+        // nhảy trang trước; `focusAnnotation` tự chờ vệt tô xuất hiện rồi cuộn tiếp.
+        pdfGoToPageRef.current(h.page)
+        const pdfOutcome = await focusAnnotationInDocument(document, {
+          kind: 'highlight',
+          id: h.id,
+        })
+        if (pdfOutcome === 'not-found') setToast('Could not jump to highlight.')
+        return
+      }
+
       goChapterRef.current(h.chapterIndex)
       const outcome = await focusAnnotationInDocument(document, {
         kind: 'highlight',
@@ -811,6 +845,10 @@ export function useReaderAnnotations({
         // khi nhảy, huỷ luôn cú nhảy bookmark.
         return
       }
+      if (location instanceof PageRectLocation) {
+        pdfGoToPageRef.current(location.page)
+        return
+      }
       goChapterRef.current(bookmark.chapterIndex)
     } catch {
       setToast('Could not jump to bookmark.')
@@ -822,6 +860,7 @@ export function useReaderAnnotations({
       isEpubSurface: isEpubSurfaceRef.current,
       chapterIndex: bookmarkChapterIndexRef.current,
       epubLocation: epubApiRef.current?.getCurrentLocation(),
+      pdfPage: pdfPageRef.current,
     })
   }
 
@@ -851,8 +890,13 @@ export function useReaderAnnotations({
 
     const location = currentLocation
     const createdAt = new Date().toISOString()
+    const pdfPage = pdfPageRef.current
+    // `chapterTitleRef` là tiêu đề của bề mặt GIẢ (`FAKE_CHAPTERS`). Với PDF nó
+    // không dính dáng gì tới cuốn đang mở — để nguyên thì mọi bookmark PDF đều
+    // mang tên chương demo. Dùng đúng thứ PDF có: số trang.
     const label =
       epubNavRef.current?.label?.trim() ||
+      (pdfPage !== undefined ? `Page ${pdfPage}` : '') ||
       chapterTitleRef.current?.trim() ||
       'Bookmark'
     const bookmark: ReaderBookmark = {

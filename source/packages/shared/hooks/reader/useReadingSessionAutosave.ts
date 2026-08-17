@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { CfiLocation } from '@reading-book/domain'
+import type { Location } from '@reading-book/domain'
 import {
   pendingFromSessionParts,
   READING_SESSION_DEBOUNCE_MS,
@@ -89,7 +89,7 @@ export function useReadingSessionAutosave({
 
   const applyPending = useCallback(
     (
-      location: CfiLocation | undefined,
+      location: Location | undefined,
       meta: SessionNavMeta,
       theme: SessionThemeFields,
       id: string,
@@ -169,7 +169,7 @@ export function useReadingSessionAutosave({
   /** Called on every EPUB relocated (page / scroll / jump). */
   const noteLocation = useCallback(
     (
-      location: CfiLocation,
+      location: Location,
       meta: SessionNavMeta,
       theme: SessionThemeFields,
     ) => {

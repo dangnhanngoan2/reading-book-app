@@ -96,6 +96,29 @@ export function registerLibraryIpc(): void {
     },
   )
 
+  ipcMain.removeHandler(LibraryChannels.setPageCount)
+  ipcMain.handle(
+    LibraryChannels.setPageCount,
+    async (_event, id: unknown, pageCount: unknown): Promise<OkResult> => {
+      if (typeof id !== 'string' || !id.trim()) return { ok: false }
+      if (typeof pageCount !== 'number' || !Number.isFinite(pageCount)) {
+        return { ok: false }
+      }
+      const pages = Math.floor(pageCount)
+      if (pages < 1) return { ok: false }
+
+      const store = getLibraryStore()
+      const book = await store.findById(id.trim())
+      if (!book) return { ok: false }
+      // Đã có số rồi thì thôi: renderer báo mỗi lần mở sách, ghi lại là phí lượt
+      // ghi DB và làm `updated_at` nhảy vô cớ (đẩy sách lên đầu danh sách).
+      if (book.pageCount === pages) return { ok: true }
+
+      store.updateLibraryMetadata(book.id, { pageCount: pages })
+      return { ok: true }
+    },
+  )
+
   ipcMain.removeHandler(LibraryChannels.deleteBook)
   ipcMain.handle(LibraryChannels.deleteBook, async (_event, _id: string): Promise<OkResult> => ({
     ok: true,

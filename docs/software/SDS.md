@@ -390,6 +390,8 @@ MVP giữ port trống (`NoOp*`) để UI/feature flag không phải đập lạ
 | Chia sẻ desktop–mobile | Domain + Application trong `packages/`                 |
 | Đa định dạng           | Pluggable Document Adapter / Renderer / OverlayPainter |
 | **EPUB engine (desktop)** | **`epubjs` (epub.js) ^0.3.93** — spike T3.1 xác nhận 2026-07-27 (xem §2.10.1) |
+| **PDF engine (desktop)** | **`pdfjs-dist` ^6.2.108** — canvas mỗi trang, cuộn liên tục, ảo hoá theo tầm nhìn. Worker **bundle cục bộ** qua Vite (`?worker`), không CDN: renderer chạy `contextIsolation` + `sandbox` và app phải mở được sách khi offline. Biên tích hợp: chỉ `src/reader/renderers/pdf/` — domain chỉ thấy `DocumentRenderer` + `Location` page-rect (chốt 2026-08-17) |
+| **Zoom PDF** | **Vẽ lại canvas ở scale mới**, không dùng CSS `transform` như các bề mặt khác — canvas phóng bằng transform sẽ mờ. Vì vậy `PdfRenderer` nằm **ngoài** `ReaderZoomViewport` (chốt 2026-08-17) |
 | Persistence MVP        | SQLite (+ FTS5) overlay sách phía Main; **app prefs** = electron-store (desktop) / MMKV (mobile) |
 | AI / Sync MVP          | Interface + NoOp; chưa implement                       |
 | Identity               | **Không** tài khoản app (SRS NFR-11 / BR-08)           |

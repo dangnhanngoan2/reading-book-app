@@ -26,6 +26,7 @@ import {
 } from '@reading-book/shared/models'
 import { libraryApi, overlayApi } from '../../../../bridge'
 import { toArrayBuffer } from '../../../../reader/renderers/epub/openEpubjs'
+import { parsePdfResumePage } from '../../../../reader/renderers/pdf'
 import type { ReadingPrefs } from '../../components'
 import { parseResumeLocation } from '../book/parseResumeLocation'
 import { toReadingPrefs } from '../prefs/toReadingPrefs'
@@ -81,6 +82,12 @@ export function useReaderBookOpen({
   const [bookBytes, setBookBytes] = useState<ArrayBuffer | null>(null)
   const [bookFormat, setBookFormat] = useState<string | null>(null)
   const [resumeLocation, setResumeLocation] = useState<CfiLocation | undefined>()
+  /**
+   * Trang khôi phục cho PDF. Tách khỏi `resumeLocation` vì hai engine dùng hai dạng
+   * `Location` khác nhau (CFI với EPUB, page-rect với PDF) — cùng một chuỗi thô trong
+   * `last_read_location`, nhưng chỉ một dạng đọc ra được, dạng kia trả `undefined`.
+   */
+  const [resumePdfPage, setResumePdfPage] = useState<number | undefined>()
   const [sessionLoadStatus, setSessionLoadStatus] = useState<'loading' | 'ready'>(
     'loading',
   )
@@ -96,6 +103,7 @@ export function useReaderBookOpen({
     setBookBytes(null)
     setBookFormat(null)
     setResumeLocation(undefined)
+    setResumePdfPage(undefined)
     setPrefs(toReadingPrefs(readingPrefsFromGlobal(globalPrefsRef.current)))
     setSessionLoadStatus('loading')
     setOpenErrorMessage(null)
@@ -115,6 +123,7 @@ export function useReaderBookOpen({
       setBookBytes(null)
       setBookFormat(null)
       setResumeLocation(undefined)
+      setResumePdfPage(undefined)
       setSessionLoadStatus('ready')
       setOpenErrorMessage(null)
       setContentStatus('idle')
@@ -127,6 +136,7 @@ export function useReaderBookOpen({
     setBookBytes(null)
     setBookFormat(null)
     setResumeLocation(undefined)
+    setResumePdfPage(undefined)
     setSessionLoadStatus('loading')
     setCoverUrl(undefined)
     libraryApi
@@ -152,6 +162,7 @@ export function useReaderBookOpen({
       .then((session) => {
         if (cancelled || generation !== sessionGenerationRef.current) return
         setResumeLocation(parseResumeLocation(session?.lastReadLocation))
+        setResumePdfPage(parsePdfResumePage(session?.lastReadLocation))
         setPrefs(
           toReadingPrefs(
             readingPrefsFromSession(
@@ -164,6 +175,7 @@ export function useReaderBookOpen({
       .catch(() => {
         if (!cancelled && generation === sessionGenerationRef.current) {
           setResumeLocation(undefined)
+          setResumePdfPage(undefined)
           setPrefs(toReadingPrefs(readingPrefsFromGlobal(globalPrefsRef.current)))
         }
       })
@@ -345,6 +357,14 @@ export function useReaderBookOpen({
     contentStatus === 'ready' && bookFormat === 'epub' && !!bookBytes
   const isEpubSessionLoading =
     isEpubSurface && sessionLoadStatus === 'loading'
+  const isPdfSurface =
+    contentStatus === 'ready' && bookFormat === 'pdf' && !!bookBytes
+  /**
+   * PDF cũng phải chờ session xong mới dựng renderer — cùng lý do T4.4 của EPUB.
+   * `PdfRenderer` chốt "không có gì để khôi phục" ngay ở lần sẵn sàng đầu tiên; mount
+   * trước khi `resumePdfPage` về là mất luôn trang đang đọc dở của lần trước.
+   */
+  const isPdfSessionLoading = isPdfSurface && sessionLoadStatus === 'loading'
 
   return {
     bookTitle,
@@ -354,6 +374,7 @@ export function useReaderBookOpen({
     bookBytes,
     bookFormat,
     resumeLocation,
+    resumePdfPage,
     sessionLoadStatus,
     prefs,
     setPrefs,
@@ -361,6 +382,8 @@ export function useReaderBookOpen({
     prefsDirtyRef,
     isEpubSurface,
     isEpubSessionLoading,
+    isPdfSurface,
+    isPdfSessionLoading,
     retryOpen: () => setOpenAttempt((n) => n + 1),
   }
 }
