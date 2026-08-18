@@ -1,0 +1,13 @@
+# Personal overrides for _bmad/config.toml.
+# NOT committed (gitignored) — applies only to your local install.
+# Wins over both base config and team overrides.
+
+# Vietnamese for both conversation and generated documents.
+# Base _bmad/config.toml + _bmad/config.user.toml say "English"; those two files
+# are installer-managed and regenerated on every install, so the override lives
+# here instead. Resolver merge order (last wins):
+#   _bmad/config.toml -> _bmad/config.user.toml
+#   -> _bmad/custom/config.toml -> _bmad/custom/config.user.toml  <- this file
+[core]
+communication_language = "Vietnamese"
+document_output_language = "Vietnamese"
